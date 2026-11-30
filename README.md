@@ -1,5 +1,26 @@
 # Orbiters Toolkit
 
+## 0.5.6 — 2026-11-30
+
+- **N4N0's world anchor** (`N4N0Installer.World`, for Orbiters - N4N0's 3D pictures that stay in VRChat's world): two points
+  N4N0 drops in the world when Orbiters - N4N0 sets `N4N0/World/Hold` over OSC (a parent constraint's FreezeToWorld), read by
+  eight local proximity receivers on a copy of N4N0's head (`N4N0/World/A0..A3`, `B0..B3`, read over OSC): the app knows how
+  the world moves through the play space as its owner walks, turns, jumps, falls or is teleported. All of it in a room of its
+  own twice the contact room's depth below the avatar, local only: 8 contact pairs, none in anyone's cells. Nine parameters,
+  none synced, none saved: **no synced bits**. Its 10 contacts are local only, so **VRChat leaves them out of the performance
+  rank**; it adds **5 constraints** (the anchor, and a copy of the head and of the anchor in its room). Measured in VRChat 2026-11-30 (desktop, a Build & Test avatar): a value every frame,
+  one frame behind VRChat's own speed; with the camera closed, Orbiters - N4N0 kept the world to 0.08 m and 4° after 21 m
+  and 1221° of turning.
+- **On only when it fits**: placed on an avatar, the anchor is kept unless its 5 constraints would lower the avatar's
+  performance rank (its worst category, VRChat's own ratings) on PC or on mobile. The card's new **World anchor** option adds
+  or removes it. Without it Orbiters - N4N0 estimates from the avatar's movement alone, as before.
+- Options folder **Menu 26** (the controllers now carry the anchor's layer and parameters; switching any option makes them).
+  Upload the avatar with the next N4N0 release to get the anchor.
+- **The avatar budget counts contacts as VRChat does**: local-only senders (SDK 3.7.6 and later) no longer count, as
+  local-only receivers did not (`AvatarBudget`, `RankContributors`): N4N0 counted 11 contacts where VRChat's rating counts 1.
+- Tests: `N4N0Tests.ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn`,
+  `N4N0Tests.TheWorldAnchorIsKeptOnlyWhenItLeavesTheRankAsItIs`.
+
 ## 0.5.5 — 2026-11-24
 
 - **The avatar gun** (`AvatarGunInstaller`, Orbiters contracts' `Docs/avatar-gun.md`; see Avatar gun below), a new gallery
