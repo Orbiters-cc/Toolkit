@@ -41,9 +41,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         internal const string WorldAnchor = Shown + "/World", WorldA = WorldAnchor + "/A", WorldB = WorldAnchor + "/B";
         internal const string WorldRoom = ContactRoom + "/World room", WorldRoomHead = WorldRoom + "/Head";
         internal const string WorldTagA = "N4N0WorldA", WorldTagB = "N4N0WorldB";
-        // In N4N0's own units (its eyes 1.6 m up: they scale with the avatar). How far a receiver reads (the app drops the anchor
-        // again before it gets there); the receivers' spacing; point B from A. Senders as small as contacts allow: a proximity
-        // reads from the sender's centre.
+        // How far a receiver reads (the app drops the anchor again before it gets there): VRChat's contacts read no further than
+        // 3 world metres, whatever the radius or the avatar's scale (the SDK's contact simulation, 2026-11-30: a radius of 10,
+        // receivers scaled 10 times and an avatar scaled 2 times all read world metres against 3 m). In N4N0's own units (its
+        // eyes 1.6 m up: they scale with the avatar): the receivers' spacing and point B from A, from which the app reads the
+        // avatar's size. Senders as small as contacts allow: a proximity reads from the sender's surface.
         internal const float WorldReach = 3f, WorldSpacing = .15f, WorldBaseline = .6f, WorldSenderRadius = .001f;
         internal const float WorldRoomDrop = 2 * RoomDrop;
         internal static readonly Vector3[] WorldReceivers = { Vector3.zero, Vector3.right * WorldSpacing, Vector3.up * WorldSpacing, Vector3.forward * WorldSpacing };
