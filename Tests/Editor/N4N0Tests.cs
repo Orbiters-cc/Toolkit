@@ -1166,6 +1166,36 @@ public class N4N0Tests
         Assert.IsFalse(dot.activeSelf, "Nobody else sees it");
     }
 
+    // The world anchor (Orbiters - N4N0 batch 2026-11-30, M2): two points that follow the head until N4N0/World/Hold drops them in
+    // the world, each read by four local proximity receivers at the head, all in a room of their own 200 m below: 8 pairs, no
+    // synced parameter.
+    [Test]
+    public void ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var (avatar, _) = Humanoid(eyes: 1.2f);
+        var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
+        AttachmentHooks.Prepare(n4n0.gameObject, avatar);
+        Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0));
+        var anchor = n4n0.Find(N4N0Installer.WorldAnchor).GetComponent<VRCParentConstraint>();
+        Assert.AreEqual(n4n0.Find(N4N0Installer.Head), anchor.Sources[0].SourceTransform, "At the head until dropped");
+        var room = n4n0.Find(N4N0Installer.WorldRoom);
+        var senders = room.GetComponentsInChildren<VRCContactSender>(true);
+        var receivers = room.GetComponentsInChildren<VRCContactReceiver>(true);
+        Assert.AreEqual(2, senders.Length);
+        Assert.AreEqual(8, receivers.Length);
+        Assert.IsTrue(senders.All(x => x.localOnly) && receivers.All(r => r.localOnly && r.allowSelf && !r.allowOthers), "Its owner's alone");
+        Assert.IsTrue(receivers.All(r => r.receiverType == ContactReceiver.ReceiverType.Proximity));
+        CollectionAssert.AreEquivalent(new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i))), receivers.Select(r => r.parameter));
+        foreach (var copy in room.GetComponentsInChildren<VRCPositionConstraint>(true))
+            Assert.AreEqual(Vector3.down * N4N0Installer.WorldRoomDrop, copy.PositionOffset, "One offset for every copy: the distances are the real ones");
+        Assert.Greater(N4N0Installer.WorldRoomDrop - N4N0Installer.RoomDrop, 5 * 2 + 2 * N4N0Installer.WorldReach, "No cell shared with the contact room");
+        var parameters = AssetDatabase.FindAssets("t:VRCExpressionParameters", new[] { folder }).Select(g => AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(AssetDatabase.GUIDToAssetPath(g))).SelectMany(p => p.parameters).Where(p => p.name.StartsWith("N4N0/World/")).ToList();
+        Assert.AreEqual(9, parameters.Count);
+        Assert.IsTrue(parameters.All(p => !p.networkSynced && !p.saved), "No network bits, nothing saved");
+    }
+
     // Pointing (Docs/n4n0.md, Pointing, screen version 7): each index finger's pointer at its tip along the finger, as large as
     // N4N0, with a sender at the fingertip and one further along the finger.
     [Test]

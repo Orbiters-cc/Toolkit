@@ -491,6 +491,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var (mesh, material) = ScreenAssets(folder, thumbnailBytes);
             var pointers = AddPointers(n4n0);
             AddContactRoom(n4n0, pointers);
+            AddWorldAnchor(n4n0);
             var glide = AddPlacement(n4n0);
 
             var screen = new GameObject("Screen");
@@ -587,6 +588,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             ScreenLocalBlocks(controller, thumbnailBytes);
             ScreenLayer(controller, textSync, thumbnailBytes);
             RoomController(controller);
+            WorldAnchorController(controller, parameters);
             GazeDotLayer(controller);
             PlacementController(controller, parameters);
             PointingController(controller, parameters);
