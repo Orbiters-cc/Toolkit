@@ -19,6 +19,7 @@ using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.PhysBone.Components;
+using VRC.SDKBase.Validation.Performance;
 using Object = UnityEngine.Object;
 
 // N4N0, the Orbiters companion (contracts Docs/n4n0.md), built whole into a temporary folder: its parameters as the desktop
@@ -81,9 +82,10 @@ public class N4N0Tests
         Assert.IsTrue(parameters.parameters.Skip(expected.Count).All(p => p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Card/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Capture/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Picture/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Touchpad/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Stick/", StringComparison.Ordinal) ||
-                                                                      p.name.StartsWith("N4N0/Mirror/", StringComparison.Ordinal) || p.name == AvatarGunInstaller.Hit),
-            "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests) " +
-            "and the avatar gun receiver's (AvatarGunTests)");
+                                                                      p.name.StartsWith("N4N0/Mirror/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/World/", StringComparison.Ordinal) ||
+                                                                      p.name == AvatarGunInstaller.Hit),
+            "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), " +
+            "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the avatar gun receiver's (AvatarGunTests)");
         Assert.AreEqual(1 + 8 + 1 + 8 + 8 * 8 + 3 + 8 + 3 + 25, parameters.CalcTotalCost(), "Synced bits: 1 + 8 + 1 + 8 + 8·N, the screen's 3 + 8, the card's 3, the screen's place 24 + 1");
 
         // Global in the Full Controller, so VRCFury keeps the names OSC looks for; its own parameters are renamed as usual.
@@ -1179,8 +1181,11 @@ public class N4N0Tests
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
         Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0));
         var anchor = n4n0.Find(N4N0Installer.WorldAnchor).GetComponent<VRCParentConstraint>();
-        Assert.AreEqual(n4n0.Find(N4N0Installer.Head), anchor.Sources[0].SourceTransform, "At the head until dropped");
         var room = n4n0.Find(N4N0Installer.WorldRoom);
+        Assert.AreEqual(n4n0.Find(N4N0Installer.Head), anchor.Sources[0].SourceTransform, "At the head until dropped");
+        Assert.IsFalse(anchor.FreezeToWorld, "Follows until Orbiters - N4N0 holds it");
+        Assert.AreEqual(N4N0Installer.WorldAnchorConstraints, room.GetComponentsInChildren<VRCConstraintBase>(true).Length + anchor.GetComponents<VRCConstraintBase>().Length,
+            "5 constraints: the anchor's, and two for each copy in its room");
         var senders = room.GetComponentsInChildren<VRCContactSender>(true);
         var receivers = room.GetComponentsInChildren<VRCContactReceiver>(true);
         Assert.AreEqual(2, senders.Length);
@@ -1188,12 +1193,50 @@ public class N4N0Tests
         Assert.IsTrue(senders.All(x => x.localOnly) && receivers.All(r => r.localOnly && r.allowSelf && !r.allowOthers), "Its owner's alone");
         Assert.IsTrue(receivers.All(r => r.receiverType == ContactReceiver.ReceiverType.Proximity));
         CollectionAssert.AreEquivalent(new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i))), receivers.Select(r => r.parameter));
-        foreach (var copy in room.GetComponentsInChildren<VRCPositionConstraint>(true))
-            Assert.AreEqual(Vector3.down * N4N0Installer.WorldRoomDrop, copy.PositionOffset, "One offset for every copy: the distances are the real ones");
+        foreach (var (copy, of) in new[] { ("Head", n4n0.Find(N4N0Installer.Head)), ("Anchor", anchor.transform) })
+        {
+            var place = room.Find(copy).GetComponent<VRCPositionConstraint>();
+            Assert.AreEqual(Vector3.down * N4N0Installer.WorldRoomDrop, place.PositionOffset, "One offset for both copies: the distances are the real ones");
+            Assert.AreEqual(of, place.Sources[0].SourceTransform);
+            Assert.AreEqual(of, room.Find(copy).GetComponent<VRCRotationConstraint>().Sources[0].SourceTransform);
+        }
         Assert.Greater(N4N0Installer.WorldRoomDrop - N4N0Installer.RoomDrop, 5 * 2 + 2 * N4N0Installer.WorldReach, "No cell shared with the contact room");
         var parameters = AssetDatabase.FindAssets("t:VRCExpressionParameters", new[] { folder }).Select(g => AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(AssetDatabase.GUIDToAssetPath(g))).SelectMany(p => p.parameters).Where(p => p.name.StartsWith("N4N0/World/")).ToList();
         Assert.AreEqual(9, parameters.Count);
         Assert.IsTrue(parameters.All(p => !p.networkSynced && !p.saved), "No network bits, nothing saved");
+        var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
+        Assert.IsTrue(parameters.All(p => VrcFury.IsGlobalParameter(full, p.name) && VrcParameters.OscDriven(p.name)),
+            "Kept under their own names by VRCFury and optimizers: Orbiters - N4N0 sets the hold and reads the values over OSC");
+
+        // It fits this avatar (placed: kept), and its option takes it away and back.
+        Assert.IsTrue(N4N0Installer.WorldAnchorFits(avatar.gameObject, n4n0));
+        var option = AttachmentHooks.Options(n4n0.gameObject).Single(o => o.Label == "World anchor");
+        Assert.AreEqual(1, option.Current);
+        option.Choose(0);
+        Assert.IsFalse(N4N0Installer.HasWorldAnchor(n4n0));
+        Assert.AreEqual(0, AttachmentHooks.Options(n4n0.gameObject).Single(o => o.Label == "World anchor").Current);
+        Assert.IsNull(n4n0.Find(N4N0Installer.WorldRoom), "Its room goes with it");
+        Assert.IsNull(n4n0.Find(N4N0Installer.WorldAnchor));
+        option.Choose(1);
+        Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0));
+    }
+
+    // The world anchor is on only when its 5 constraints do not lower the avatar's performance rank (its worst category).
+    [Test]
+    public void TheWorldAnchorIsKeptOnlyWhenItLeavesTheRankAsItIs()
+    {
+        Dictionary<AvatarPerformanceCategory, PerformanceRating> Rated(PerformanceRating constraints, PerformanceRating depth, PerformanceRating meshes) =>
+            new Dictionary<AvatarPerformanceCategory, PerformanceRating>
+            {
+                [AvatarPerformanceCategory.ConstraintsCount] = constraints, [AvatarPerformanceCategory.ConstraintDepth] = depth,
+                [AvatarPerformanceCategory.MeshCount] = meshes, [AvatarPerformanceCategory.DownloadSize] = PerformanceRating.None,
+            };
+        var (excellent, good, medium, poor) = (PerformanceRating.Excellent, PerformanceRating.Good, PerformanceRating.Medium, PerformanceRating.Poor);
+        Assert.IsTrue(N4N0Installer.Fits(Rated(excellent, excellent, excellent), excellent, excellent), "Nothing changes");
+        Assert.IsFalse(N4N0Installer.Fits(Rated(good, excellent, excellent), excellent, excellent), "Its constraints make an Excellent avatar Good");
+        Assert.IsFalse(N4N0Installer.Fits(Rated(excellent, poor, medium), excellent, medium), "Its depth makes a Medium avatar Poor");
+        Assert.IsTrue(N4N0Installer.Fits(Rated(good, excellent, medium), excellent, excellent), "Another category keeps the avatar Medium anyway");
+        Assert.IsTrue(N4N0Installer.Fits(Rated(poor, poor, poor), medium, medium), "Poor either way");
     }
 
     // Pointing (Docs/n4n0.md, Pointing, screen version 7): each index finger's pointer at its tip along the finger, as large as

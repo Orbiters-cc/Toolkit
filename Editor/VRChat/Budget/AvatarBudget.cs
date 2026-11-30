@@ -62,8 +62,8 @@ namespace Orbiters.Toolkit.Editor.VRChat.Budget
             int customPhysBones = physBones.Count(p => Owned(p.transform));
             budget.PhysBones = new BudgetCount(physBones.Count - customPhysBones, customPhysBones + budget.BuildPhysBones);
 
-            // Receivers only the wearer evaluates do not count.
-            var contacts = avatar.All<ContactBase>().Where(c => !(c is ContactReceiver receiver && receiver.localOnly)).ToArray();
+            // Contacts only the wearer evaluates (local-only receivers and senders) do not count.
+            var contacts = avatar.All<ContactBase>().Where(c => !HeldPropRig.LocalOnlyContact(c)).ToArray();
             int customContacts = contacts.Count(c => Owned(c.transform));
             budget.Contacts = new BudgetCount(contacts.Length - customContacts, customContacts);
             return budget;

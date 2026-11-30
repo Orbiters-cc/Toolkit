@@ -140,7 +140,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Budget
             foreach (var collider in boneColliders)
                 Add(AvatarPerformanceCategory.PhysBoneColliderCount, collider, collider.name, 1f);
             foreach (var contact in contacts)
-                if (!(contact is ContactReceiver receiver && receiver.localOnly)) Add(AvatarPerformanceCategory.ContactCount, contact, contact.name, 1f);
+                if (!HeldPropRig.LocalOnlyContact(contact)) Add(AvatarPerformanceCategory.ContactCount, contact, contact.name, 1f);
             foreach (var constraint in vrcConstraints)
                 Add(AvatarPerformanceCategory.ConstraintsCount, constraint, constraint.name, 1f);
             foreach (var component in constraints) Add(AvatarPerformanceCategory.ConstraintsCount, component, component.name, 1f);

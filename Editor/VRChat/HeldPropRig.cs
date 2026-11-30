@@ -493,6 +493,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
 #endif
         }
 
+        /// <summary>
+        /// Whether VRChat leaves a contact out of the performance rank: a local-only receiver, or a local-only sender (SDK 3.7.6
+        /// and later; the SDK 3.10.6's rating counted none of N4N0's 12 local senders, 2026-11-30).
+        /// </summary>
+        internal static bool LocalOnlyContact(VRC.Dynamics.ContactBase contact)
+        {
+            if (contact is VRC.Dynamics.ContactReceiver receiver) return receiver.localOnly;
+#if ORBITERS_VRCSDK_3_7_6_OR_NEWER
+            if (contact is VRC.SDK3.Dynamics.Contact.Components.VRCContactSender sender) return sender.localOnly;
+#endif
+            return false;
+        }
+
         internal static void HandContact(Transform body, string name, string parameter, bool left, float radius, bool localOnly)
         {
             var receiver = Child(body, name).gameObject.AddComponent<VRCContactReceiver>();

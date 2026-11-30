@@ -84,7 +84,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
         [InitializeOnLoadMethod]
         private static void RegisterAttachHook() => AttachmentHooks.Register((root, avatar) =>
         {
-            foreach (var n4n0 in FindAll(root)) Bind(n4n0, avatar);
+            foreach (var n4n0 in FindAll(root))
+            {
+                Bind(n4n0, avatar);
+                // The world anchor stays only when it does not lower the avatar's performance rank (its option adds it back).
+                if (!WorldAnchorFits(avatar.gameObject, n4n0)) RemoveWorldAnchor(n4n0);
+            }
         }, root => FindAll(root).Any());
 
         /// <summary>
