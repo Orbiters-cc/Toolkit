@@ -1,5 +1,10 @@
 # Orbiters Toolkit
 
+## 0.5.8 — 2026-12-01
+
+- **The avatar manifest lists the gallery assets the avatar carries** (`gallery`: asset id, name, version, setup, from the
+  receipts noted when the build starts), so Orbiters - N4N0 can show an asset's update and its changelog per project.
+
 ## 0.5.7 — 2026-12-01
 
 - **Updating N4N0 keeps the world anchor.** Updating an N4N0 made before 0.5.6 through My Avatar carried the old
