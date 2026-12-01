@@ -1,5 +1,11 @@
 # Orbiters Toolkit
 
+## 0.5.7 — 2026-12-01
+
+- **Updating N4N0 keeps the world anchor.** Updating an N4N0 made before 0.5.6 through My Avatar carried the old
+  copy's missing anchor over as "World anchor: Off". It now stays on unless it was turned off by hand or would lower
+  the avatar's rank. Test: `AnUpdateKeepsTheAnchorUnlessItWasTakenAway`.
+
 ## 0.5.6 — 2026-11-30
 
 - **N4N0's world anchor** (`N4N0Installer.World`, for Orbiters - N4N0's 3D pictures that stay in VRChat's world): two points
