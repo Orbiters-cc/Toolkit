@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
 using Orbiters.Toolkit.Editor.VRChat.Build;
 using Orbiters.Toolkit.Storage;
+using Orbiters.Toolkit.VRChat;
 using UnityEditor;
 using UnityEngine;
 using VRC.Core;
@@ -56,6 +58,8 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
             var manifest = AvatarManifest.Read(avatar, id);
             // N4N0's own version, noted as the build started (its gallery folder is no longer known by now).
             if (manifest.N4N0TextSync.HasValue) manifest.N4N0Version = N4N0Installer.BuiltVersion(avatar);
+            // The gallery assets, noted as the build started too (the attachments are gone from the copy by now).
+            if (builtGallery.TryGetValue(avatar.GetInstanceID(), out var gallery)) manifest.Gallery.AddRange(gallery);
             // The SDK builds a copy named after the avatar.
             if (manifest.Name.EndsWith("(Clone)", StringComparison.Ordinal)) manifest.Name = manifest.Name.Substring(0, manifest.Name.Length - "(Clone)".Length).TrimEnd();
             manifest.WrittenUtc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -67,6 +71,32 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
             // Build & Test copies the bundle to VRChat's test avatars as "<avatar name>.vrca", which the SDK lists as
             // local:sdk_<avatar name>.
             if (build == "Test" && !string.IsNullOrEmpty(manifest.Name)) Write(manifest, "local:sdk_" + manifest.Name);
+        }
+
+        // The builds' gallery assets, by the built copy (the manifest is written at the build's end).
+        private static readonly Dictionary<int, List<AvatarManifest.GalleryItem>> builtGallery = new Dictionary<int, List<AvatarManifest.GalleryItem>>();
+
+        /// <summary>The gallery assets on <paramref name="avatar"/>: each installation receipt of its attachments, once per asset.</summary>
+        internal static List<AvatarManifest.GalleryItem> GalleryOf(GameObject avatar)
+        {
+            var items = new List<AvatarManifest.GalleryItem>();
+            if (avatar == null) return items;
+            foreach (var attachment in avatar.GetComponentsInChildren<OrbitersAttachment>(true))
+            {
+                var receipt = attachment != null ? attachment.gallery : null;
+                if (receipt == null || !receipt.Installed || items.Exists(i => i.AssetId == receipt.assetId)) continue;
+                items.Add(new AvatarManifest.GalleryItem { AssetId = receipt.assetId, Name = receipt.assetName, Version = receipt.version, Setup = receipt.setup });
+            }
+            return items;
+        }
+
+        /// <summary>Notes the gallery assets of <paramref name="avatar"/>, a copy being built, while its attachments are there.</summary>
+        internal static void NoteGallery(GameObject avatar)
+        {
+            if (avatar == null) return;
+            var items = GalleryOf(avatar);
+            if (items.Count > 0) builtGallery[avatar.GetInstanceID()] = items;
+            else builtGallery.Remove(avatar.GetInstanceID());
         }
 
         /// <summary>Writes <paramref name="manifest"/> as the manifest of <paramref name="avatarId"/> (its id in the file too).</summary>

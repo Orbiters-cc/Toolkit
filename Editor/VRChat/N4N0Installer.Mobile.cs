@@ -244,8 +244,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         public bool OnPreprocessAvatar(GameObject avatarRoot)
         {
-            // N4N0's version for the avatar manifest, while its gallery folder is still known.
+            // N4N0's version and the gallery assets for the avatar manifest, while their gallery folders and receipts are still known.
             N4N0Installer.NoteBuiltVersion(avatarRoot);
+            Manifest.AvatarManifestExporter.NoteGallery(avatarRoot);
             N4N0Installer.KeepPlatformPart(avatarRoot, N4N0Installer.MobileTarget);
             return true;
         }

@@ -36,6 +36,18 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
         public int N4N0Screen;
         /// <summary>The N4N0 prop's own version (its release in My Avatar's gallery), when known.</summary>
         public string N4N0Version;
+        /// <summary>
+        /// The assets of My Avatar's gallery the avatar carries (their installation receipts, as the build started): Orbiters -
+        /// N4N0 shows their newer releases in its Unity projects tab, with Update &amp; upload.
+        /// </summary>
+        public readonly List<GalleryItem> Gallery = new List<GalleryItem>();
+
+        /// <summary>A gallery asset on the avatar: its id on the Orbiters server the avatar's tools use, name, version, setup.</summary>
+        public sealed class GalleryItem
+        {
+            public int AssetId;
+            public string Name, Version, Setup;
+        }
 
         /// <summary>An expression parameter as uploaded. <see cref="Type"/>: "bool", "int" or "float".</summary>
         public sealed class Parameter
@@ -246,6 +258,21 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();
+                if (Gallery.Count > 0)
+                {
+                    json.WritePropertyName("gallery");
+                    json.WriteStartArray();
+                    foreach (var item in Gallery)
+                    {
+                        json.WriteStartObject();
+                        json.WritePropertyName("asset_id"); json.WriteValue(item.AssetId);
+                        if (!string.IsNullOrEmpty(item.Name)) Write(json, "name", item.Name);
+                        if (!string.IsNullOrEmpty(item.Version)) Write(json, "version", item.Version);
+                        if (!string.IsNullOrEmpty(item.Setup)) Write(json, "setup", item.Setup);
+                        json.WriteEndObject();
+                    }
+                    json.WriteEndArray();
+                }
                 if (N4N0TextSync.HasValue)
                 {
                     json.WritePropertyName(AvatarManifestTags.N4N0Wire);

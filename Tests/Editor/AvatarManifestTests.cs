@@ -153,6 +153,25 @@ public class AvatarManifestTests
     }
 
     [Test]
+    public void TheManifestListsTheGalleryAssetsTheAvatarCarries()
+    {
+        var avatar = new GameObject("Fennec");
+        owned.Add(avatar);
+        var hat = new GameObject("Raincoat");
+        hat.transform.SetParent(avatar.transform);
+        var attachment = hat.AddComponent<Orbiters.Toolkit.VRChat.OrbitersAttachment>();
+        attachment.gallery.assetId = 41; attachment.gallery.assetName = "Raincoat"; attachment.gallery.version = "1.2.0"; attachment.gallery.setup = "default";
+        // Not from the gallery: left out.
+        new GameObject("Own").AddComponent<Orbiters.Toolkit.VRChat.OrbitersAttachment>().transform.SetParent(avatar.transform);
+        var manifest = AvatarManifest.Read(avatar, "avtr_test");
+        manifest.Gallery.AddRange(AvatarManifestExporter.GalleryOf(avatar));
+        var gallery = (JArray)JObject.Parse(manifest.ToJson())["gallery"];
+        Assert.AreEqual(1, gallery.Count);
+        Assert.AreEqual((41, "Raincoat", "1.2.0", "default"), ((int)gallery[0]["asset_id"], (string)gallery[0]["name"], (string)gallery[0]["version"], (string)gallery[0]["setup"]));
+        Assert.IsNull(JObject.Parse(AvatarManifest.Read(avatar, "avtr_test").ToJson())["gallery"], "nothing noted: no gallery list");
+    }
+
+    [Test]
     public void TheExporterRunsAfterEveryOtherBuildStep()
     {
         var exporter = new AvatarManifestExporter();
