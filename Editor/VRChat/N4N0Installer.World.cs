@@ -124,6 +124,20 @@ namespace Orbiters.Toolkit.Editor.VRChat
             return copy;
         }
 
+        /// <summary>
+        /// The World anchor option's choice on a placed N4N0: 1 with the anchor; 0 when its own prefab has one and it was taken
+        /// away (a choice, carried to an update); -1 when nothing was chosen: it has no contact room, or its prefab was made before
+        /// the anchor (an update from it keeps the new version's anchor; carried as "off", a 1.0.19's update to 1.0.25 lost it in
+        /// My Avatar, 2026-12-01).
+        /// </summary>
+        public static int WorldAnchorChoice(Transform n4n0)
+        {
+            if (HasWorldAnchor(n4n0)) return 1;
+            if (n4n0 == null || n4n0.Find(ContactRoom) == null) return -1;
+            var source = PrefabUtility.GetCorrespondingObjectFromSource(n4n0.gameObject);
+            return source != null && !HasWorldAnchor(source.transform) ? -1 : 0;
+        }
+
         /// <summary>Removes a placed N4N0's world anchor (recorded with Undo): Orbiters - N4N0 then estimates as without it.</summary>
         public static void RemoveWorldAnchor(Transform n4n0)
         {

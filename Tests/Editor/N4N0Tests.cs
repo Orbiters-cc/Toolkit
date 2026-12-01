@@ -1221,6 +1221,41 @@ public class N4N0Tests
         Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0));
     }
 
+    // An update carries the World anchor choice only when there was one: from an N4N0 made before the anchor, the new
+    // version keeps its anchor (My Avatar's update of 1.0.19 to 1.0.25 removed it, 2026-12-01); one taken away stays away.
+    [Test]
+    public void AnUpdateKeepsTheAnchorUnlessItWasTakenAway()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        string path = N4N0Installer.CreatePrefab(folder);
+        var (avatar, _) = Humanoid(eyes: 1.2f);
+        GameObject Place(GameObject prefab)
+        {
+            var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar);
+            AttachmentHooks.Prepare(placed, avatar);
+            return placed;
+        }
+        // An older N4N0: its prefab has no anchor (as every N4N0 before Toolkit 0.5.6).
+        string olderPath = folder + "/N4N0 older.prefab";
+        Assert.IsTrue(AssetDatabase.CopyAsset(path, olderPath));
+        var contents = PrefabUtility.LoadPrefabContents(olderPath);
+        N4N0Installer.RemoveWorldAnchor(contents.transform);
+        PrefabUtility.SaveAsPrefabAsset(contents, olderPath);
+        PrefabUtility.UnloadPrefabContents(contents);
+        var older = Place(AssetDatabase.LoadAssetAtPath<GameObject>(olderPath));
+        Assert.AreEqual(-1, N4N0Installer.WorldAnchorChoice(older.transform), "Nothing was chosen on an N4N0 made before the anchor");
+        var updated = Place(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        AttachmentHooks.CarryOptions(older, updated);
+        Assert.IsTrue(N4N0Installer.HasWorldAnchor(updated.transform), "The update keeps its anchor");
+        // Taken away on a version that has it: the update does without it too.
+        var chosen = Place(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        AttachmentHooks.Options(chosen).Single(o => o.Label == "World anchor").Choose(0);
+        Assert.AreEqual(0, N4N0Installer.WorldAnchorChoice(chosen.transform));
+        var next = Place(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        AttachmentHooks.CarryOptions(chosen, next);
+        Assert.IsFalse(N4N0Installer.HasWorldAnchor(next.transform), "Taken away, it stays away");
+    }
+
     // The world anchor is on only when its 5 constraints do not lower the avatar's performance rank (its worst category).
     [Test]
     public void TheWorldAnchorIsKeptOnlyWhenItLeavesTheRankAsItIs()

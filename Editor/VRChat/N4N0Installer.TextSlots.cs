@@ -106,7 +106,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     IsToggle = true,
                     Choices = new[] { "Off", "On" },
                     ChoiceTooltips = new[] { "No anchor: 5 fewer constraints", "The anchor: 5 constraints, nothing synced" },
-                    Current = HasWorldAnchor(target) ? 1 : 0,
+                    // An N4N0 made before the anchor has no choice to carry to its update (CarryOptions skips -1).
+                    Current = WorldAnchorChoice(target),
                     Choose = index => { if (index == 1) AddWorldAnchor(target); else RemoveWorldAnchor(target); },
                 },
                 new AttachmentOption
