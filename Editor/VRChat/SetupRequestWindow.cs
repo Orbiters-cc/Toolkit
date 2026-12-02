@@ -13,7 +13,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// Orbiters - N4N0's setup request, asked in a small window that blocks nothing: Unity and its other windows keep
     /// working (in the background too, and for tools driving the editor), and the request waits in its folder until it is
     /// answered. It says what is added to which avatar, in which scene, and what happens after; Add, or Not now (closing
-    /// the window is Not now). It keeps its request through script reloads.
+    /// the window is Not now). A script reload ends it without an answer and the request is asked again in a new window
+    /// (<see cref="RetireAfterReload"/>): on 2026-12-02 a question opened just before the reload a package change caused, came
+    /// back as an invalid window nobody could see, and kept every later ask away (an Update &amp; upload of Orbiters - N4N0 waited
+    /// for good).
     /// </summary>
     internal sealed class SetupRequestWindow : EditorWindow
     {
@@ -41,6 +44,31 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var main = EditorGUIUtility.GetMainWindowPosition();
             window.position = new Rect(main.center - Size * 0.5f, Size);
             window.ShowUtility();
+            // In front, where the person looks: it is what Orbiters - N4N0 waits for.
+            window.Focus();
+        }
+
+        /// <summary>
+        /// After every script reload: the question windows left from before it are closed without answering (the request stays
+        /// in its folder, so <see cref="ProjectSetupRequests"/> asks it again in a new window at its next idle tick). A utility
+        /// window does not come back whole through a reload (Unity cannot even save it in a layout), yet it still counts for
+        /// <see cref="Ask"/>; closing it as Not now would decline what the person never saw.
+        /// </summary>
+        [InitializeOnLoadMethod]
+        private static void RetireAfterReload()
+        {
+            if (Application.isBatchMode) return;
+            EditorApplication.delayCall += () =>
+            {
+                foreach (var window in Resources.FindObjectsOfTypeAll<SetupRequestWindow>())
+                {
+                    if (window == null) continue;
+                    // Not an answer: asked again.
+                    window.answered = true;
+                    try { window.Close(); }
+                    catch (Exception) { DestroyImmediate(window); }
+                }
+            };
         }
 
         public void CreateGUI()
