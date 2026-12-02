@@ -1168,9 +1168,10 @@ public class N4N0Tests
         Assert.IsFalse(dot.activeSelf, "Nobody else sees it");
     }
 
-    // The world anchor (Orbiters - N4N0 batch 2026-11-30, M2): two points that follow the head until N4N0/World/Hold drops them in
-    // the world, each read by four local proximity receivers at the head, all in a room of their own 200 m below: 8 pairs, no
-    // synced parameter.
+    // The world anchor (Orbiters - N4N0 batch 2026-11-30, M2; at the eyes since round 8): two points that follow the eyes until
+    // N4N0/World/Hold drops them in the world, each read by four local proximity receivers at the eyes turned like the head (the
+    // headset's own frame), all in a room of their own 200 m below: 8 pairs, no synced parameter. Its controller reads both
+    // anchors' values (the first one's, at the head bone and turned like the body, on N4N0s made by Toolkit 0.5.6 to 0.5.9).
     [Test]
     public void ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn()
     {
@@ -1182,7 +1183,8 @@ public class N4N0Tests
         Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0));
         var anchor = n4n0.Find(N4N0Installer.WorldAnchor).GetComponent<VRCParentConstraint>();
         var room = n4n0.Find(N4N0Installer.WorldRoom);
-        Assert.AreEqual(n4n0.Find(N4N0Installer.Head), anchor.Sources[0].SourceTransform, "At the head until dropped");
+        Assert.AreEqual(n4n0.Find(N4N0Installer.Gaze), anchor.Sources[0].SourceTransform, "At the eyes until dropped");
+        Assert.IsTrue(N4N0Installer.WorldAnchorAtTheEyes(n4n0));
         Assert.IsFalse(anchor.FreezeToWorld, "Follows until Orbiters - N4N0 holds it");
         Assert.AreEqual(N4N0Installer.WorldAnchorConstraints, room.GetComponentsInChildren<VRCConstraintBase>(true).Length + anchor.GetComponents<VRCConstraintBase>().Length,
             "5 constraints: the anchor's, and two for each copy in its room");
@@ -1193,7 +1195,8 @@ public class N4N0Tests
         Assert.IsTrue(senders.All(x => x.localOnly) && receivers.All(r => r.localOnly && r.allowSelf && !r.allowOthers), "Its owner's alone");
         Assert.IsTrue(receivers.All(r => r.receiverType == ContactReceiver.ReceiverType.Proximity));
         CollectionAssert.AreEquivalent(new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i))), receivers.Select(r => r.parameter));
-        foreach (var (copy, of) in new[] { ("Head", n4n0.Find(N4N0Installer.Head)), ("Anchor", anchor.transform) })
+        Assert.IsTrue(receivers.All(r => r.parameter.StartsWith("N4N0/World/Eyes/", StringComparison.Ordinal)), "Orbiters - N4N0 tells the anchors apart by their names");
+        foreach (var (copy, of) in new[] { ("Head", n4n0.Find(N4N0Installer.Gaze)), ("Anchor", anchor.transform) })
         {
             var place = room.Find(copy).GetComponent<VRCPositionConstraint>();
             Assert.AreEqual(Vector3.down * N4N0Installer.WorldRoomDrop, place.PositionOffset, "One offset for both copies: the distances are the real ones");
@@ -1202,7 +1205,9 @@ public class N4N0Tests
         }
         Assert.Greater(N4N0Installer.WorldRoomDrop - N4N0Installer.RoomDrop, 5 * 2 + 2 * N4N0Installer.WorldReach, "No cell shared with the contact room");
         var parameters = AssetDatabase.FindAssets("t:VRCExpressionParameters", new[] { folder }).Select(g => AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(AssetDatabase.GUIDToAssetPath(g))).SelectMany(p => p.parameters).Where(p => p.name.StartsWith("N4N0/World/")).ToList();
-        Assert.AreEqual(9, parameters.Count);
+        Assert.AreEqual(17, parameters.Count, "The hold, and both anchors' eight values");
+        CollectionAssert.IsSubsetOf(new[] { true, false }.SelectMany(eyes => new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i, eyes)))).ToList(),
+            parameters.Select(p => p.name).ToList());
         Assert.IsTrue(parameters.All(p => !p.networkSynced && !p.saved), "No network bits, nothing saved");
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
         Assert.IsTrue(parameters.All(p => VrcFury.IsGlobalParameter(full, p.name) && VrcParameters.OscDriven(p.name)),
@@ -1254,6 +1259,43 @@ public class N4N0Tests
         var next = Place(AssetDatabase.LoadAssetAtPath<GameObject>(path));
         AttachmentHooks.CarryOptions(chosen, next);
         Assert.IsFalse(N4N0Installer.HasWorldAnchor(next.transform), "Taken away, it stays away");
+    }
+
+    // An N4N0 made with the first anchor (Toolkit 0.5.6 to 0.5.9: at the head bone, turned like the body, N4N0/World/A0..B3)
+    // keeps it: taken away and given back, it is that one again (its prefab's controller reads those names), not the eyes'.
+    [Test]
+    public void AnN4N0WithTheFirstAnchorKeepsIt()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        string path = N4N0Installer.CreatePrefab(folder);
+        string firstPath = folder + "/N4N0 first anchor.prefab";
+        Assert.IsTrue(AssetDatabase.CopyAsset(path, firstPath));
+        var contents = PrefabUtility.LoadPrefabContents(firstPath);
+        N4N0Installer.RemoveWorldAnchor(contents.transform);
+        N4N0Installer.AddWorldAnchor(contents.transform, eyes: false);
+        PrefabUtility.SaveAsPrefabAsset(contents, firstPath);
+        PrefabUtility.UnloadPrefabContents(contents);
+        var (avatar, _) = Humanoid(eyes: 1.2f);
+        var placed = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(firstPath), avatar);
+        AttachmentHooks.Prepare(placed, avatar);
+        var n4n0 = placed.transform;
+        void IsTheFirst(string when)
+        {
+            Assert.IsTrue(N4N0Installer.HasWorldAnchor(n4n0), when);
+            Assert.IsFalse(N4N0Installer.WorldAnchorAtTheEyes(n4n0), when);
+            var receivers = n4n0.Find(N4N0Installer.WorldRoom).GetComponentsInChildren<VRCContactReceiver>(true);
+            CollectionAssert.AreEquivalent(new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i, eyes: false))), receivers.Select(r => r.parameter), when);
+            Assert.AreEqual(n4n0.Find(N4N0Installer.Head), n4n0.Find(N4N0Installer.WorldAnchor).GetComponent<VRCParentConstraint>().Sources[0].SourceTransform, when);
+            Assert.AreEqual(n4n0.Find(N4N0Installer.Head), n4n0.Find(N4N0Installer.WorldRoomHead).GetComponent<VRCPositionConstraint>().Sources[0].SourceTransform, when);
+        }
+        IsTheFirst("as placed");
+        var option = AttachmentHooks.Options(placed).Single(o => o.Label == "World anchor");
+        option.Choose(0);
+        Assert.IsFalse(N4N0Installer.HasWorldAnchor(n4n0));
+        option.Choose(1);
+        IsTheFirst("given back");
+        Assert.AreEqual("N4N0/World/A0", N4N0Installer.WorldValue(false, 0, eyes: false));
+        Assert.AreEqual("N4N0/World/Eyes/A0", N4N0Installer.WorldValue(false, 0));
     }
 
     // The world anchor is on only when its 5 constraints do not lower the avatar's performance rank (its worst category).

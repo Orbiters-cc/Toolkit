@@ -1,5 +1,22 @@
 # Orbiters Toolkit
 
+## Next (version and date set at the bump)
+
+- **N4N0's world anchor reads from the eyes, turned like the head** (Orbiters - N4N0 batch 2026-11-30 M, round 8): its
+  receivers and its two points now copy N4N0's eyes (`Gaze`: where the avatar sees from, turned with the head bone) instead
+  of N4N0's head (at the head bone, turned like the avatar's body). The readings are then in the headset's own frame:
+  Orbiters - N4N0 places them with the headset's pose and no longer infers which way the body faces (it misread a body turned
+  from the head, and a world that turns the player, as the world moving). Simulated in VR: a capture stays within 0-24 mm
+  (median) on flat ground, slopes, stairs, jumps, falls and lifts, against 7-34 mm with the first anchor and the app's
+  round-7 reading of it. Its values are `N4N0/World/Eyes/A0..A3`, `B0..B3`; `N4N0/World/Hold` is unchanged. Same cost:
+  5 constraints, 10 local contacts (left out of the rank), **no synced bits**.
+- **N4N0s with the first anchor keep it** (made by 0.5.6 to 0.5.9, `N4N0/World/A0..B3`): taken away and given back with the
+  World anchor option, it is the same one (`WorldAnchorAtTheEyes`), and every controller made now carries both anchors'
+  values (17 local parameters, unsaved), so an older N4N0 switched to new options keeps reading. Options folder **Menu 27**.
+  Upload the avatar with the next N4N0 release to get the new anchor; Orbiters - N4N0 reads both.
+- Tests: `N4N0Tests.ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn` (at the eyes, both names),
+  `N4N0Tests.AnN4N0WithTheFirstAnchorKeepsIt`.
+
 ## 0.5.9 — 2026-12-02
 
 - A locked (optimized) Poiyomi material that lost the tag naming its original shader is still recognised: the original

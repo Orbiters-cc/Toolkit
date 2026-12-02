@@ -21,18 +21,26 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// <see cref="ContactRoom"/>): all of it lives in a room of its own, <see cref="WorldRoomDrop"/> below the avatar (twice the
     /// contact room's depth, so nothing of the contact room or of anyone's shares its cells), local only (senders and receivers, on
     /// a room shown on its owner's client only): its 2 senders and 8 receivers make 8 pairs. The anchor (<c>Shown/World</c>, a
-    /// parent constraint on N4N0's head) follows the head; <see cref="WorldHold"/> on (the app sets it over OSC) freezes it where
-    /// it is (FreezeToWorld, as the link card's); off, it follows the head again, and the next on drops it anew. The room holds a
-    /// copy of the head, with four proximity receivers a point (at the eyes, and <see cref="WorldSpacing"/> along the head's right,
-    /// up and forward), and a copy of the anchor with its two points A (at the eyes) and B (<see cref="WorldBaseline"/> to the
-    /// right), each a contact sender. Both copies take the same offset below what they copy (it turns with the avatar, the same for
+    /// parent constraint on N4N0's eyes, <see cref="Gaze"/>: where the avatar sees from, turned like its head) follows the head;
+    /// <see cref="WorldHold"/> on (the app sets it over OSC) freezes it where it is (FreezeToWorld, as the link card's); off, it
+    /// follows the head again, and the next on drops it anew. The room holds a copy of the eyes, with four proximity receivers a
+    /// point (at the eyes, and <see cref="WorldSpacing"/> along the head's right, up and forward), and a copy of the anchor with
+    /// its two points A (at the eyes) and B (<see cref="WorldBaseline"/> to the right), each a contact sender.
+    /// </para>
+    /// <para>
+    /// Turned like the head, the receivers read the points in the headset's own frame: the app places them with the headset's pose
+    /// and needs nothing else (batch 2026-11-30 M, round 8). The first anchor (Toolkit 0.5.6 to 0.5.9, <c>N4N0/World/A0..B3</c>)
+    /// copied N4N0's <see cref="Head"/>, at the head bone and turned like the avatar's body: upright, but its heading in the room
+    /// is the body's, which the app can only infer (round 7). Its N4N0s keep it (their prefab's room, or one given back by the World
+    /// anchor option), and every controller made since reads both: <see cref="WorldValue(bool, int, bool)"/>. Both copies take the same offset below what they copy (it turns with the avatar, the same for
     /// both: a single frozen anchor in the room was 104 m off on an avatar tilted 30 degrees, the SDK's contact simulation), so every
     /// distance is the real one between the head and where the head was. The receivers' values (<see cref="WorldValue"/>: 1 at the
     /// receiver, 0 at <see cref="WorldReach"/> world metres or further) let the app trilaterate both points in the head's frame.
     /// </para>
     /// <para>
     /// The cost: 5 constraints (the anchor's parent constraint, a position and a rotation constraint for each copy), 10 contacts
-    /// that VRChat leaves out of the performance rank (local only), and nine parameters, none synced and none saved: no network bits.
+    /// that VRChat leaves out of the performance rank (local only), and seventeen parameters (the hold, both anchors' eight values),
+    /// none synced and none saved: no network bits.
     /// Placed on an avatar it is kept only when those 5 constraints do not lower the avatar's performance rank on PC or on mobile
     /// (<see cref="WorldAnchorFits"/>); the World anchor option adds or removes it.
     /// </para>
@@ -41,8 +49,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
     {
         /// <summary>Local, set by Orbiters - N4N0 over OSC: the anchor is dropped and stays where it is in the world.</summary>
         public const string WorldHold = "N4N0/World/Hold";
-        /// <summary>Local, read by Orbiters - N4N0: point A's or B's (<paramref name="b"/>) proximity at receiver <paramref name="i"/> (0: the eyes, 1: right, 2: up, 3: forward).</summary>
-        public static string WorldValue(bool b, int i) => "N4N0/World/" + (b ? "B" : "A") + i;
+        /// <summary>
+        /// Local, read by Orbiters - N4N0: point A's or B's (<paramref name="b"/>) proximity at receiver <paramref name="i"/> (0: the
+        /// eyes, 1: right, 2: up, 3: forward), <c>N4N0/World/Eyes/A0</c>; the first anchor's (<paramref name="eyes"/> false, receivers
+        /// at the head bone turned like the body), <c>N4N0/World/A0</c>. Orbiters - N4N0 tells them apart by these names.
+        /// </summary>
+        public static string WorldValue(bool b, int i, bool eyes = true) => "N4N0/World/" + (eyes ? WorldEyes : "") + (b ? "B" : "A") + i;
+        internal const string WorldEyes = "Eyes/";
         internal const string WorldAnchor = Shown + "/World";
         internal const string WorldRoom = ContactRoom + "/World room", WorldRoomHead = WorldRoom + "/Head", WorldRoomAnchor = WorldRoom + "/Anchor";
         internal const string WorldA = WorldRoomAnchor + "/A", WorldB = WorldRoomAnchor + "/B";
@@ -65,29 +78,32 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// Adds the anchor and its room once the contact room exists (<see cref="AddContactRoom"/>), recorded with Undo; nothing
         /// when it is there, or when this N4N0 has no contact room (made before screen version 16: it comes whole from My
         /// Avatar's gallery instead). Its animator layer and parameters are in every N4N0 controller since Toolkit 0.5.6 (options
-        /// folder Menu 26): without the room they animate nothing.
+        /// folder Menu 26; both anchors' since Menu 27): without the room they animate nothing. The anchor at the eyes, unless this
+        /// N4N0 had the first one (<see cref="WorldAnchorAtTheEyes"/>): its prefab's controller reads that one's names.
         /// </summary>
-        public static void AddWorldAnchor(Transform n4n0)
+        public static void AddWorldAnchor(Transform n4n0) => AddWorldAnchor(n4n0, WorldAnchorAtTheEyes(n4n0));
+
+        internal static void AddWorldAnchor(Transform n4n0, bool eyes)
         {
             var shown = n4n0 != null ? n4n0.Find(Shown) : null;
-            var head = n4n0 != null ? n4n0.Find(Head) : null;
+            var from = n4n0 != null ? n4n0.Find(eyes ? Gaze : Head) : null;
             var room = n4n0 != null ? n4n0.Find(ContactRoom) : null;
-            if (shown == null || head == null || room == null || n4n0.Find(WorldRoom) != null) return;
-            // The anchor: at the head until dropped.
+            if (shown == null || from == null || room == null || n4n0.Find(WorldRoom) != null) return;
+            // The anchor: at the eyes (the first one: at the head) until dropped.
             var anchor = n4n0.Find(WorldAnchor);
             if (anchor == null)
             {
                 anchor = Child(shown, "World");
                 Undo.RegisterCreatedObjectUndo(anchor.gameObject, "N4N0 world anchor");
                 var hold = anchor.gameObject.AddComponent<VRCParentConstraint>();
-                hold.Sources.Add(new VRCConstraintSource(head, 1));
+                hold.Sources.Add(new VRCConstraintSource(from, 1));
                 hold.IsActive = true; hold.Locked = true;
             }
-            // Its room: the head's copy with the receivers, the anchor's copy with the two points, one offset below for both (an
+            // Its room: the eyes' copy with the receivers, the anchor's copy with the two points, one offset below for both (an
             // offset that turns with the avatar, the same for both: the distances stay the real ones even on a tilted avatar).
             var world = Child(room, "World room");
             Undo.RegisterCreatedObjectUndo(world.gameObject, "N4N0 world anchor");
-            var headCopy = WorldCopy(world, "Head", head);
+            var headCopy = WorldCopy(world, "Head", from);
             var anchorCopy = WorldCopy(world, "Anchor", anchor);
             var a = Child(anchorCopy, "A");
             var b = Child(anchorCopy, "B");
@@ -104,7 +120,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     var receiver = at.gameObject.AddComponent<VRCContactReceiver>();
                     receiver.shapeType = ContactBase.ShapeType.Sphere; receiver.radius = WorldReach;
                     receiver.allowSelf = true; receiver.allowOthers = false; receiver.localOnly = true;
-                    receiver.receiverType = ContactReceiver.ReceiverType.Proximity; receiver.parameter = WorldValue(isB, i);
+                    receiver.receiverType = ContactReceiver.ReceiverType.Proximity; receiver.parameter = WorldValue(isB, i, eyes);
                     receiver.collisionTags.Add(isB ? WorldTagB : WorldTagA);
                 }
             }
@@ -136,6 +152,23 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (n4n0 == null || n4n0.Find(ContactRoom) == null) return -1;
             var source = PrefabUtility.GetCorrespondingObjectFromSource(n4n0.gameObject);
             return source != null && !HasWorldAnchor(source.transform) ? -1 : 0;
+        }
+
+        /// <summary>
+        /// Which anchor an N4N0 has or had: its own room's (by its receivers' names), else its prefab's (an anchor taken away and given
+        /// back is the one its controller reads); the one at the eyes when neither has any.
+        /// </summary>
+        public static bool WorldAnchorAtTheEyes(Transform n4n0)
+        {
+            if (n4n0 == null) return true;
+            var source = PrefabUtility.GetCorrespondingObjectFromSource(n4n0.gameObject);
+            foreach (var t in new[] { n4n0, source != null ? source.transform : null })
+            {
+                var room = t != null ? t.Find(WorldRoom) : null;
+                var receiver = room != null ? room.GetComponentInChildren<VRCContactReceiver>(true) : null;
+                if (receiver != null) return receiver.parameter.StartsWith("N4N0/World/" + WorldEyes, System.StringComparison.Ordinal);
+            }
+            return true;
         }
 
         /// <summary>Removes a placed N4N0's world anchor (recorded with Undo): Orbiters - N4N0 then estimates as without it.</summary>
@@ -198,13 +231,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // A stat the SDK keeps as a number or a nullable number, by version.
         private static int Count(object value) => value == null ? 0 : System.Convert.ToInt32(value);
 
-        /// <summary>The anchor follows the head, or holds where it was when <see cref="WorldHold"/> came on.</summary>
+        /// <summary>
+        /// The anchor follows the head, or holds where it was when <see cref="WorldHold"/> came on. Both anchors' values: an N4N0
+        /// with the first anchor (Toolkit 0.5.6 to 0.5.9) switched to these options keeps it, and its receivers write their names.
+        /// </summary>
         private static void WorldAnchorController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters)
         {
             controller.AddParameter(WorldHold, AnimatorControllerParameterType.Bool);
-            foreach (bool isB in new[] { false, true })
-                for (int i = 0; i < WorldReceivers.Length; i++)
-                    controller.AddParameter(WorldValue(isB, i), AnimatorControllerParameterType.Float);
+            foreach (bool eyes in new[] { true, false })
+                foreach (bool isB in new[] { false, true })
+                    for (int i = 0; i < WorldReceivers.Length; i++)
+                        controller.AddParameter(WorldValue(isB, i, eyes), AnimatorControllerParameterType.Float);
             var machine = Layer(controller, "World anchor");
             AnimationClip Clip(string name, bool frozen)
             {
@@ -219,9 +256,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Transition(follow, held, (WorldHold, AnimatorConditionMode.If, 0));
             Transition(held, follow, (WorldHold, AnimatorConditionMode.IfNot, 0));
             parameters.Add(Parameter(WorldHold, synced: false));
-            foreach (bool isB in new[] { false, true })
-                for (int i = 0; i < WorldReceivers.Length; i++)
-                    parameters.Add(Parameter(WorldValue(isB, i), synced: false, type: VRCExpressionParameters.ValueType.Float));
+            foreach (bool eyes in new[] { true, false })
+                foreach (bool isB in new[] { false, true })
+                    for (int i = 0; i < WorldReceivers.Length; i++)
+                        parameters.Add(Parameter(WorldValue(isB, i, eyes), synced: false, type: VRCExpressionParameters.ValueType.Float));
         }
     }
 }
