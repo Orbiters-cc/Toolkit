@@ -1,6 +1,6 @@
 # Orbiters Toolkit
 
-## Next (version and date set at the bump)
+## 0.5.10 — 2026-12-02
 
 - **N4N0's world anchor reads from the eyes, turned like the head** (Orbiters - N4N0 batch 2026-11-30 M, round 8): its
   receivers and its two points now copy N4N0's eyes (`Gaze`: where the avatar sees from, turned with the head bone) instead
