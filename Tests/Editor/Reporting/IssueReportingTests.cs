@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Orbiters.Toolkit.Editor.Tests
 {
@@ -241,8 +242,11 @@ namespace Orbiters.Toolkit.Editor.Tests
             {
                 EditorPrefs.DeleteKey(key + "_ShareIssueLogs");
                 EditorPrefs.DeleteKey(key + "_MinIssueSeverity");
+                EditorPrefs.DeleteKey(key + "_DiagnosticsNoticeShown");
                 SessionState.EraseInt("Orbiters.IssueReports." + key + ".Sent");
+                SessionState.EraseInt("Orbiters.IssueReports." + key + ".Events");
                 SessionState.EraseString("Orbiters.IssueReports." + key + ".Signatures");
+                SessionState.EraseString("Orbiters.IssueReports." + key + ".Trail");
             }
 
             keys.Clear();
@@ -267,6 +271,7 @@ namespace Orbiters.Toolkit.Editor.Tests
             {
                 ToolName = "Test Tool",
                 SettingsKey = key,
+                PackageName = "orbiters.testtool",
                 Namespaces = new[] { "Orbiters.TestTool." },
                 Feed = feed,
                 Endpoint = () => "http://127.0.0.1:1/bugs"
@@ -290,14 +295,55 @@ namespace Orbiters.Toolkit.Editor.Tests
             return reporter;
         }
 
+        // A stack trace of the tool's own code, no test's: what the reporter gets from a tool outside tests.
+        private const string ToolStack = "Orbiters.TestTool.Gallery:Finish () (at Packages/orbiters.testtool/Gallery.cs:9)";
+
         [Test]
-        public void ReportingDefaultsToOff()
+        public void ReportingIsOnByDefaultButNothingLeavesBeforeTheNotice()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent, share: false);
+            reporter.Refresh();
+            Assert.True(reporter.ShareIssueLogs, "On until the person turns it off.");
+            Assert.False(reporter.HasChoice, "Nobody chose yet.");
+            Assert.True(reporter.NoticeNeeded);
+            Assert.False(reporter.NoticeShown);
+            Assert.AreEqual(2, reporter.MinSeverityLevel, "Warnings and worse on their own by default.");
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
+            reporter.Pump(now);
+            Assert.AreEqual(0, sent.Count, "Nothing leaves before the tool told the person.");
+            Assert.AreEqual(1, reporter.Queue.PendingCount, "It waits for the notice.");
+            reporter.NoticeShown = true;
+            Assert.True(reporter.NoticeNeeded, "The notice stays until it is answered.");
+            reporter.Pump(now);
+            Assert.AreEqual(1, sent.Count, "What waited goes once the notice was shown.");
+        }
+
+        [Test]
+        public void ThePersonsChoiceAloneLetsReportsGo()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent, share: false);
+            reporter.ShareIssueLogs = true;
+            Assert.True(reporter.HasChoice);
+            Assert.False(reporter.NoticeNeeded, "Answered with the switch.");
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
+            reporter.Pump(now);
+            Assert.AreEqual(1, sent.Count, "A choice made with the switch counts as told.");
+        }
+
+        [Test]
+        public void TheNoticeShowsUntilItIsAnswered()
         {
             var reporter = Reporter(null, share: false);
-            Assert.False(reporter.ShareIssueLogs, "Never on until the person turns it on.");
-            Assert.AreEqual(2, reporter.MinSeverityLevel, "Warnings and worse by default.");
-            Assert.False(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, DateTime.UtcNow));
-            Assert.AreEqual(0, reporter.Queue.PendingCount);
+            var notice = new DiagnosticsNotice(reporter, "in the settings");
+            Assert.AreEqual(DisplayStyle.Flex, notice.style.display.value);
+            Assert.IsNotNull(notice.Q<Label>(className: "orbiters-diagnostics-notice__title"));
+            StringAssert.Contains("You can change it any time in the settings.", notice.Q<Label>(className: "orbiters-diagnostics-notice__details").text);
+            reporter.ShareIssueLogs = false;
+            Assert.AreEqual(DisplayStyle.None, new DiagnosticsNotice(reporter, null).style.display.value, "Answered: no card.");
         }
 
         [Test]
@@ -366,6 +412,160 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.AreEqual(0, reporter.Queue.PendingCount);
         }
 
+        // ---- Trail and events -------------------------------------------------------------------------------------------
+
+        [Test]
+        public void TheTrailOfEveryLevelGoesWithTheNextReport()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            var now = DateTime.UtcNow;
+            Assert.False(reporter.Accept("Opening the package from /Users/Jane Doe/Downloads/fox.unitypackage", ToolStack, LogType.Log, now), "Info is below the level sent.");
+            Assert.True(reporter.Accept("Mesh 12 is gone", ToolStack, LogType.Warning, now));
+            reporter.Pump(now);
+            Assert.False(reporter.Accept("Mesh 13 is gone", ToolStack, LogType.Warning, now.AddSeconds(1)), "Folded as a repeat…");
+            reporter.Note("Placed 3 objects", LogType.Log, now.AddSeconds(2));
+            reporter.Note("Placed 3 objects", LogType.Log, now.AddSeconds(3));
+            Assert.True(reporter.Accept("The menu could not be planned " + CurrentToken + " " + new string('x', 500), ToolStack, LogType.Error, now.AddSeconds(4)));
+            reporter.Pump(now.AddSeconds(20));
+            Assert.AreEqual(2, sent.Count);
+
+            var first = sent[0].Payload.browserInfo;
+            Assert.AreEqual("log", first.kind);
+            Assert.AreEqual(1, first.trail.Count, "Only what came before it.");
+            Assert.AreEqual("INFO", first.trail[0].level);
+            StringAssert.DoesNotContain("Jane", first.trail[0].text, "Masked like the message.");
+            StringAssert.EndsWith("Z", first.trail[0].at);
+            Assert.True(DateTime.TryParse(first.trail[0].at, null, System.Globalization.DateTimeStyles.RoundtripKind, out _));
+
+            var second = sent[1].Payload.browserInfo.trail;
+            CollectionAssert.AreEqual(new[] { "INFO", "WARN", "WARN", "INFO" }, second.ConvertAll(e => e.level), "Oldest first, the folded repeat included.");
+            StringAssert.Contains("Mesh 13", second[2].text);
+            StringAssert.Contains("(\u00D72)", second[3].text, "The same line in a row is counted.");
+            Assert.False(second.Exists(e => e.text.Contains("menu")), "Its own line is the message, not the trail.");
+        }
+
+        [Test]
+        public void TheTrailIsBoundedMaskedAndKeptAcrossScriptReloads()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            string key = keys[keys.Count - 1];
+            var now = DateTime.UtcNow;
+            for (int i = 0; i < 100; i++) reporter.Note("Step " + i + " " + new string('y', 400), LogType.Log, now);
+            Assert.AreEqual(IssueTrail.Capacity, reporter.Trail.Count);
+            reporter.Note("Signed in with " + CurrentToken, LogType.Log, now);
+            reporter.Stop();
+            var after = Reporter(sent, key: key);
+            Assert.AreEqual(IssueTrail.Capacity, after.Trail.Count, "A script reload keeps it.");
+            Assert.True(after.Accept("A problem", ToolStack, LogType.Warning, now));
+            after.Pump(now);
+            var trail = sent[0].Payload.browserInfo.trail;
+            Assert.AreEqual(IssueTrail.SentLimit, trail.Count);
+            Assert.True(trail.TrueForAll(e => e.text.Length <= IssueTrail.TextLimit));
+            StringAssert.Contains("Signed in with", trail[trail.Count - 1].text, "The latest last.");
+            StringAssert.DoesNotContain("11111111", trail[trail.Count - 1].text);
+        }
+
+        [Test]
+        public void EachReportSaysWhereItComesFrom()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A problem", ToolStack, LogType.Warning, now));
+            reporter.Pump(now);
+            var info = sent[0].Payload.browserInfo;
+            Assert.AreEqual(Application.unityVersion, info.unityVersion);
+            Assert.AreEqual(SystemInfo.operatingSystem, info.os);
+            Assert.AreEqual(IssueContext.Session, info.session, "One id per editor run, the same for every report.");
+            Assert.False(string.IsNullOrEmpty(info.session));
+            Assert.IsNull(info.toolVersion, "Not an installed package.");
+            Assert.False(string.IsNullOrEmpty(IssueContext.VersionOf("orbiters.toolkit")), "An installed tool's version.");
+            Assert.IsNotNull(info.packages);
+            Assert.LessOrEqual(info.packages.Count, IssueContext.PackageLimit);
+            foreach (string id in info.packages.Keys) Assert.True(IssueContext.Named(id), id);
+            Assert.True(IssueContext.Named("orbiters.myavatar") && IssueContext.Named("com.vrchat.avatars") && IssueContext.Named("com.vrcfury.vrcfury") &&
+                        IssueContext.Named("com.poiyomi.toon") && !IssueContext.Named("com.unity.ugui"));
+        }
+
+        [Test]
+        public void AnEventIsSentWhateverTheLevel()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            reporter.MinSeverityLevel = 4;
+            var now = DateTime.UtcNow;
+            Assert.False(reporter.Accept("Downloading", ToolStack, LogType.Log, now));
+            Assert.True(reporter.Event("Gallery install done: item 12, 3 placed; 4.2 s", now, ToolStack));
+            Assert.True(reporter.Event("Gallery install done: item 13, 2 placed; 3.1 s", now, ToolStack), "Events are not folded as one problem.");
+            reporter.Pump(now);
+            Assert.AreEqual(1, sent.Count);
+            var payload = sent[0].Payload;
+            Assert.AreEqual("INFO", payload.severity);
+            Assert.AreEqual("Event", payload.errorType);
+            Assert.AreEqual("event", payload.browserInfo.kind);
+            Assert.AreEqual(string.Empty, payload.stackTrace);
+            StringAssert.StartsWith("Gallery install done: item 12", payload.message);
+            Assert.AreEqual(1, payload.browserInfo.trail.Count, "The trail before it.");
+        }
+
+        [Test]
+        public void EventsAndShownMessagesFromTestsAreNeverQueued()
+        {
+            bool seen = false;
+            var reporter = Reporter(null);
+            reporter.TestsSeen = _ => seen = true;
+            Assert.False(reporter.Event("Fit done", DateTime.UtcNow, ToolStack + "\nOrbiters.TestTool.Editor.Tests.FitTests:Case ()"));
+            reporter.Event("Fit done");
+            reporter.Shown("The export stopped", LogType.Error);
+            Assert.True(seen);
+            Assert.AreEqual(0, reporter.Queue.PendingCount);
+            Assert.AreEqual(0, reporter.Trail.Count);
+        }
+
+        [Test]
+        public void NothingIsKeptWhileSharingIsOff()
+        {
+            var reporter = Reporter(null);
+            reporter.ShareIssueLogs = false;
+            var now = DateTime.UtcNow;
+            reporter.Note("A step", LogType.Log, now);
+            Assert.False(reporter.Event("Fit done", now, ToolStack));
+            Assert.False(reporter.Accept("A problem", ToolStack, LogType.Error, now));
+            Assert.AreEqual(0, reporter.Trail.Count);
+            Assert.AreEqual(0, reporter.Queue.PendingCount);
+        }
+
+        [Test]
+        public void EventsNeverTakeTheBudgetOfWarningsAndErrors()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            string key = keys[keys.Count - 1];
+            var now = DateTime.UtcNow;
+            for (int i = 0; i < IssueReportQueue.EventQueueLimit + 5; i++) reporter.Event("Step " + i, now, ToolStack);
+            Assert.AreEqual(IssueReportQueue.EventQueueLimit, reporter.Queue.PendingEvents, "Events wait in a bounded lane of their own.");
+            Assert.True(reporter.Accept("An error", ToolStack, LogType.Error, now));
+            reporter.Pump(now);
+            Assert.AreEqual("An error", sent[0].Payload.message, "A log goes before the events that waited.");
+
+            SessionState.SetInt("Orbiters.IssueReports." + key + ".Events", OrbitersIssueReporter.EventLimit);
+            reporter.Pump(now.AddSeconds(10));
+            Assert.AreEqual(1, sent.Count, "No event once their budget is spent.");
+            Assert.AreEqual(0, reporter.Queue.PendingEvents);
+            Assert.True(reporter.Accept("Another error", ToolStack, LogType.Error, now.AddSeconds(10)));
+            reporter.Pump(now.AddSeconds(20));
+            Assert.AreEqual(2, sent.Count, "Warnings and errors keep their own budget.");
+
+            SessionState.SetInt("Orbiters.IssueReports." + key + ".Events", 0);
+            SessionState.SetInt("Orbiters.IssueReports." + key + ".Sent", OrbitersIssueReporter.SessionLimit);
+            Assert.True(reporter.Event("Fit done", now.AddSeconds(20), ToolStack));
+            reporter.Pump(now.AddSeconds(30));
+            Assert.AreEqual(3, sent.Count, "Spent warnings leave events their budget.");
+            Assert.AreEqual("event", sent[2].Payload.browserInfo.kind);
+        }
+
         [Test]
         public void WhatWasReportedIsRememberedAcrossScriptReloads()
         {
@@ -373,10 +573,156 @@ namespace Orbiters.Toolkit.Editor.Tests
             string key = keys[keys.Count - 1];
             var now = DateTime.UtcNow;
             Assert.True(before.Accept("Mesh 12 is gone", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
+            before.Pump(now);
             before.Stop();
             var after = Reporter(null, key: key);
             Assert.False(after.Accept("Mesh 13 is gone", "Orbiters.TestTool.X:Y ()", LogType.Warning, now.AddMinutes(1)), "The same problem within the hour.");
             Assert.True(after.Accept("Mesh 14 is gone", "Orbiters.TestTool.X:Y ()", LogType.Warning, now.AddMinutes(61)), "An hour later it goes again.");
+        }
+
+        // A warning still waiting when scripts reload was never reported: it is not taken for one after the reload.
+        [Test]
+        public void AWarningLeftWaitingByAScriptReloadIsReportedAfterIt()
+        {
+            var before = Reporter(null);
+            string key = keys[keys.Count - 1];
+            var now = DateTime.UtcNow;
+            Assert.True(before.Accept("Mesh 12 is gone", ToolStack, LogType.Warning, now));
+            Assert.True(before.Accept("Other problem", ToolStack, LogType.Warning, now));
+            before.Pump(now);
+            before.Stop();
+            var after = Reporter(null, key: key);
+            Assert.False(after.Accept("Mesh 13 is gone", ToolStack, LogType.Warning, now.AddMinutes(1)), "The one that went is remembered.");
+            Assert.True(after.Accept("Other problem", ToolStack, LogType.Warning, now.AddMinutes(1)), "The one that waited was never reported.");
+        }
+
+        // ---- Review 2026-12-02 ------------------------------------------------------------------------------------------
+
+        [Test]
+        public void TurningSharingOffStopsTheReportOnItsWay()
+        {
+            CancellationToken seen = default;
+            var pending = new TaskCompletionSource<bool>();
+            var reporter = Reporter(null);
+            reporter.Transport = (url, token, payload, cancel) => { seen = cancel; return pending.Task; };
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A problem", ToolStack, LogType.Warning, now));
+            reporter.Pump(now);
+            Assert.True(seen.CanBeCanceled);
+            Assert.False(seen.IsCancellationRequested);
+            reporter.ShareIssueLogs = false;
+            Assert.True(seen.IsCancellationRequested, "Turn off cancels the request in flight.");
+            pending.TrySetCanceled();
+        }
+
+        [Test]
+        public void SharingTurnedOffWhileAReportIsMaskedKeepsItHome()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            string key = keys[keys.Count - 1];
+            // Turned off in another editor while this one masks the report.
+            reporter.Redactor = () => { EditorPrefs.SetBool(key + "_ShareIssueLogs", false); return Redactor(); };
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A problem", ToolStack, LogType.Warning, now));
+            reporter.Pump(now);
+            Assert.AreEqual(0, sent.Count, "Checked again right before the request.");
+        }
+
+        [Test]
+        public void AReportKeepsTheTrailOfWhenItCameEvenIfManyLinesFollow()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            var now = DateTime.UtcNow;
+            reporter.Note("Opened the drop", LogType.Log, now);
+            Assert.True(reporter.Accept("A problem", ToolStack, LogType.Warning, now));
+            for (int i = 0; i < IssueTrail.Capacity + 10; i++) reporter.Note("Later line " + i, LogType.Log, now);
+            reporter.Pump(now);
+            var trail = sent[0].Payload.browserInfo.trail;
+            Assert.AreEqual(1, trail.Count);
+            StringAssert.Contains("Opened the drop", trail[0].text, "Taken when the report came, not when it went.");
+        }
+
+        [Test]
+        public void ShownIsForFailuresAndTakesNoStackTraceForWhatIsNotQueued()
+        {
+            bool stackTaken = false;
+            var reporter = Reporter(null);
+            // Called from this test, a stack trace taken would be seen as a test's.
+            reporter.TestsSeen = _ => stackTaken = true;
+            reporter.Shown("Saved 3 materials", LogType.Log);
+            Assert.False(stackTaken);
+            Assert.AreEqual(0, reporter.Trail.Count, "A success is not a shown record.");
+
+            reporter.MinSeverityLevel = 3;
+            reporter.Shown("Could not apply the textures");
+            Assert.False(stackTaken, "Below the level sent: only the trail.");
+            Assert.AreEqual(1, reporter.Trail.Count);
+
+            reporter.MinSeverityLevel = 2;
+            Assert.True(reporter.Accept(OrbitersIssueReporter.ShownPrefix + "The export stopped", ToolStack, LogType.Warning, DateTime.UtcNow));
+            reporter.Shown("The export stopped");
+            Assert.False(stackTaken, "A repeat within the hour: only the trail.");
+
+            for (int i = 0; i < IssueReportQueue.EventQueueLimit; i++) reporter.Event("Step " + i, DateTime.UtcNow, ToolStack);
+            reporter.Event("One more step");
+            Assert.False(stackTaken, "An event that would not be queued takes no stack trace.");
+        }
+
+        [Test]
+        public void NamesAreTakenOutOfShownTextsAsWholeWords()
+        {
+            string text = OrbitersIssueReporter.WithoutNames("Mira Commission Jacket could not be added to Foxy: Jacket's armature is missing (Jacketed).",
+                "Mira Commission Jacket", "Foxy", "Jacket", null, "x");
+            Assert.AreEqual("[name] could not be added to [name]: [name]'s armature is missing (Jacketed).", text);
+        }
+
+        [Test]
+        public void TrailLinesLoseFileNamesAndQuotedNames()
+        {
+            string line = Redactor().RedactTrail("[MCB] Exported version 1.2's model Body.fbx to C:\\Users\\Jane Doe\\Exports\\Mira Body V5.fbx (2 MB); avatar 'Fox Avatar' applied.", 300);
+            StringAssert.DoesNotContain("Body", line);
+            StringAssert.DoesNotContain("Mira", line);
+            StringAssert.DoesNotContain("Fox Avatar", line);
+            StringAssert.Contains("[file].fbx", line);
+            StringAssert.Contains("'[name]'", line);
+            StringAssert.Contains("Exported version", line);
+        }
+
+        [Test]
+        public void OnlyKnownPackagesAndCleanVersionsAreNamed()
+        {
+            Assert.True(IssueContext.Named("orbiters.myavatar") && IssueContext.Named("com.vrchat.avatars") && IssueContext.Named("com.vrcfury.vrcfury"));
+            Assert.False(IssueContext.Named("orbiters.janes-secret-outfit"), "A member's own embedded package is never named.");
+            Assert.False(IssueContext.Named("com.vrchat.janes-fork"));
+            Assert.AreEqual("1.2.3-beta.1+build.5", IssueContext.CleanVersion("1.2.3-beta.1+build.5"));
+            Assert.AreEqual("1.0jane", IssueContext.CleanVersion("1.0 <jane>"));
+            Assert.AreEqual(IssueContext.VersionLimit, IssueContext.CleanVersion(new string('9', 200)).Length);
+            Assert.IsNull(IssueContext.CleanVersion(" <> "));
+        }
+
+        [Test]
+        public void TheNoticeCountsOnlyWhenItIsInView()
+        {
+            var viewport = new Rect(0, 0, 400, 300);
+            var window = new Rect(0, 0, 400, 600);
+            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 320, 380, 80), new[] { viewport, window }), "Laid out below the scroll view's viewport.");
+            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 290, 380, 80), new[] { viewport, window }), "Ten points of it.");
+            Assert.True(DiagnosticsNotice.Seen(new Rect(10, 250, 380, 80), new[] { viewport, window }));
+            Assert.True(DiagnosticsNotice.Seen(new Rect(10, 280, 380, 16), new[] { viewport, window }), "A small card wholly in view.");
+            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 10, float.NaN, 80), new[] { viewport }), "Not laid out.");
+            var reporter = Reporter(null, share: false);
+            new DiagnosticsNotice(reporter, null);
+            Assert.False(reporter.NoticeShown, "Built is not seen.");
+        }
+
+        // The Test Runner's callbacks keep reporting quiet for the whole run, whatever the time and the polls.
+        [Test]
+        public void ReportingIsQuietForTheWholeTestRun()
+        {
+            Assert.True(IssueReporting.TestRunning, "Told by the Test Runner that this run started.");
+            Assert.True(IssueReporting.Quiet(DateTime.MaxValue.AddDays(-1)));
         }
 
         [Test]
@@ -415,37 +761,38 @@ namespace Orbiters.Toolkit.Editor.Tests
         }
 
         [Test]
-        public void AToolThatSharesByDefaultSendsUntilThePersonTurnsItOffAndSaysSo()
+        public void SharingIsOnUntilThePersonTurnsItOff()
         {
-            string key = "OrbitersIssueReportingTests_" + Guid.NewGuid().ToString("N");
-            keys.Add(key);
-            var reporter = new OrbitersIssueReporter(new IssueReporterOptions
-            {
-                ToolName = "Test Tool", SettingsKey = key, Namespaces = new[] { "Orbiters.TestTool." }, SharedByDefault = true,
-                Endpoint = () => "http://127.0.0.1:1/bugs"
-            }) { Redactor = Redactor, Token = () => CurrentToken, IsQuiet = _ => false, TestsSeen = _ => { }, Transport = (url, token, payload, cancel) => Task.CompletedTask };
+            var reporter = Reporter(null, share: false);
             reporter.Refresh();
             Assert.False(reporter.HasChoice, "Nobody chose yet.");
             Assert.True(reporter.ShareIssueLogs, "On until the person turns it off.");
             Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, DateTime.UtcNow));
-            StringAssert.Contains("On until you turn it off", reporter.ConsentText);
-            StringAssert.DoesNotContain("Off by default", reporter.ConsentText);
+            int changes = 0;
+            reporter.Changed += () => changes++;
             reporter.ShareIssueLogs = false;
+            Assert.Greater(changes, 0, "The notice and the switches follow.");
             Assert.True(reporter.HasChoice);
+            Assert.False(reporter.NoticeNeeded);
             Assert.False(reporter.ShareIssueLogs, "The person's choice is kept.");
             Assert.False(reporter.Accept("Another warning", "Orbiters.TestTool.X:Z ()", LogType.Warning, DateTime.UtcNow));
             Assert.AreEqual(0, reporter.Queue.PendingCount, "What waited goes with the choice.");
         }
 
         [Test]
-        public void TheOptInSaysWhatIsSent()
+        public void TheSwitchSaysWhatIsSent()
         {
             string text = Reporter(null, share: false).ConsentText;
             StringAssert.Contains("Test Tool", text);
             StringAssert.Contains("stack traces", text);
+            StringAssert.Contains("also those it shows you in its window", text);
+            StringAssert.Contains("latest log lines", text);
+            StringAssert.Contains("never file, item or avatar names", text);
+            StringAssert.Contains("random id", text);
             StringAssert.Contains("every Unity project on this computer", text);
             StringAssert.Contains("Orbiters account", text);
-            StringAssert.Contains("Off by default", text);
+            StringAssert.Contains("On until you turn it off", text);
+            StringAssert.DoesNotContain("Off by default", text);
         }
     }
 }

@@ -6,24 +6,32 @@ using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor
 {
-    /// <summary>One log waiting to be sent, as logged: it is masked only when it is about to go (<see cref="IssueRedactor"/>).</summary>
+    /// <summary>One log or event waiting to be sent, as logged: it is masked only when it is about to go (<see cref="IssueRedactor"/>).</summary>
     internal sealed class IssueReport
     {
         public string Message;
         public string Stack;
         public LogType Type;
         public string Severity;
+        /// <summary>A milestone the tool recorded on purpose (<see cref="OrbitersIssueReporter.Event"/>), not a log.</summary>
+        public bool Event;
+        /// <summary>The tool's trail entries before it, taken when it was accepted (later lines cannot push them out).</summary>
+        public List<IssueTrail.Entry> Trail = new List<IssueTrail.Entry>();
+        /// <summary>The problem it is (<see cref="IssueReportQueue.Signature"/>), set when queued; null for an event.</summary>
+        public string Signature;
     }
 
     /// <summary>
-    /// The reports one tool has waiting, bounded in memory and in rate: at most <see cref="QueueLimit"/> waiting, one taken
-    /// every 10 seconds, the same problem once an hour (messages that only differ by numbers, ids or quoted names are one
-    /// problem; what was reported is kept across script reloads with <see cref="SaveSignatures"/>), and the warning a tool
-    /// logs right after an exception, repeating its message, folded into it. Thread-safe: logs come from any thread.
+    /// The reports one tool has waiting, bounded in memory and in rate: at most <see cref="QueueLimit"/> logs and
+    /// <see cref="EventQueueLimit"/> events waiting, one taken every 10 seconds (logs before events, so a burst of events
+    /// never delays an error), the same problem once an hour (messages that only differ by numbers, ids or quoted names are
+    /// one problem; what was reported is kept across script reloads with <see cref="SaveSignatures"/>), and the warning a
+    /// tool logs right after an exception, repeating its message, folded into it. Events are each sent (their counts are
+    /// what they tell); their own session budget bounds them. Thread-safe: logs come from any thread.
     /// </summary>
     internal sealed class IssueReportQueue
     {
-        internal const int QueueLimit = 32, SignatureLimit = 128;
+        internal const int QueueLimit = 32, EventQueueLimit = 16, SignatureLimit = 128;
         // What is kept of a log until it is masked: a secret cut at this point is dropped with the rest at the final cut.
         internal const int MessageKeep = 8000, StackKeep = 24000;
         internal static readonly TimeSpan SendInterval = TimeSpan.FromSeconds(10);
@@ -35,20 +43,37 @@ namespace Orbiters.Toolkit.Editor
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
         private readonly Queue<IssueReport> pending = new Queue<IssueReport>();
+        private readonly Queue<IssueReport> events = new Queue<IssueReport>();
         private readonly Dictionary<string, DateTime> signatures = new Dictionary<string, DateTime>();
         private readonly object gate = new object();
         private DateTime nextSend;
         private string lastException;
         private DateTime lastExceptionAt;
 
-        internal int PendingCount { get { lock (gate) return pending.Count; } }
+        internal int PendingCount { get { lock (gate) return pending.Count + events.Count; } }
+        internal int PendingEvents { get { lock (gate) return events.Count; } }
         internal int SignatureCount { get { lock (gate) return signatures.Count; } }
 
         /// <summary>Adds a report unless the same problem was reported within the hour, it repeats the exception just before it, or the queue is full.</summary>
         internal bool Enqueue(IssueReport report, DateTime now)
         {
+            if (report.Event)
+            {
+                lock (gate)
+                {
+                    if (events.Count >= EventQueueLimit)
+                    {
+                        return false;
+                    }
+
+                    events.Enqueue(report);
+                    return true;
+                }
+            }
+
             string message = report.Message ?? string.Empty;
             string signature = report.Severity + "|" + Signature(message);
+            report.Signature = signature;
             string exception = report.Type == LogType.Exception ? ExceptionText(message) : null;
             lock (gate)
             {
@@ -85,20 +110,54 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
-        /// <summary>The next report, at most one every <see cref="SendInterval"/>.</summary>
+        /// <summary>
+        /// Whether a log of this severity and message would be folded now (the same problem within the hour, or the
+        /// queue full): a caller that must take a stack trace first can skip it.
+        /// </summary>
+        internal bool WouldFold(string severity, string message, DateTime now)
+        {
+            string signature = severity + "|" + Signature(message ?? string.Empty);
+            lock (gate)
+            {
+                return pending.Count >= QueueLimit || signatures.TryGetValue(signature, out var at) && now - at < RepeatWindow;
+            }
+        }
+
+        /// <summary>Whether the event lane is full.</summary>
+        internal bool EventsFull { get { lock (gate) return events.Count >= EventQueueLimit; } }
+
+        /// <summary>The next report, a log before an event, at most one every <see cref="SendInterval"/>.</summary>
         internal bool TryTake(DateTime now, out IssueReport report)
         {
             lock (gate)
             {
                 report = null;
-                if (pending.Count == 0 || now < nextSend)
+                if (pending.Count + events.Count == 0 || now < nextSend)
                 {
                     return false;
                 }
 
                 nextSend = now + SendInterval;
-                report = pending.Dequeue();
+                report = pending.Count > 0 ? pending.Dequeue() : events.Dequeue();
                 return true;
+            }
+        }
+
+        /// <summary>Drops the logs waiting (their session budget is spent); events stay.</summary>
+        internal void DropLogs()
+        {
+            lock (gate)
+            {
+                pending.Clear();
+            }
+        }
+
+        /// <summary>Drops the events waiting (their session budget is spent); logs stay.</summary>
+        internal void DropEvents()
+        {
+            lock (gate)
+            {
+                events.Clear();
             }
         }
 
@@ -109,15 +168,22 @@ namespace Orbiters.Toolkit.Editor
             public long[] ticks = Array.Empty<long>();
         }
 
-        /// <summary>The problems reported within the hour and when, for <see cref="LoadSignatures"/> after a script reload.</summary>
-        internal string SaveSignatures()
+        /// <summary>
+        /// The problems reported within the hour and when, for <see cref="LoadSignatures"/> after a script reload: only those
+        /// that went. A report still waiting, or <paramref name="undelivered"/> (the one in flight, cancelled by the reload),
+        /// is not remembered, so the same problem after the reload is reported.
+        /// </summary>
+        internal string SaveSignatures(string undelivered = null)
         {
             lock (gate)
             {
+                var left = new HashSet<string>(pending.Select(r => r.Signature).Where(s => s != null));
+                if (undelivered != null) left.Add(undelivered);
+                var kept = signatures.Where(p => !left.Contains(p.Key)).ToArray();
                 return JsonUtility.ToJson(new SavedSignatures
                 {
-                    signatures = signatures.Keys.ToArray(),
-                    ticks = signatures.Values.Select(time => time.Ticks).ToArray()
+                    signatures = kept.Select(p => p.Key).ToArray(),
+                    ticks = kept.Select(p => p.Value.Ticks).ToArray()
                 });
             }
         }
@@ -163,6 +229,7 @@ namespace Orbiters.Toolkit.Editor
             lock (gate)
             {
                 pending.Clear();
+                events.Clear();
                 signatures.Clear();
                 lastException = null;
             }

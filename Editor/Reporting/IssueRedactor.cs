@@ -121,6 +121,13 @@ namespace Orbiters.Toolkit.Editor
         private static readonly Regex QuotedName = Rx(@"\u201C[^\u201D\r\n]{1,160}\u201D", CaseSensitive);
         private static readonly Regex PublishedBy = Rx(@"(\b(?:published|uploaded|owned) by\s+)(?!another\b|an?\b|the\b|you\b|\[)[^\r\n]{1,64}?(?=\.(?:\s|$)|[,;:()\r\n]|$)");
 
+        // Trail lines only: an asset's file name, after a folder separator (spaces allowed) or as a word of its own.
+        private const string AssetExtensions = @"fbx|prefab|unity|asset|mat|anim|controller|overrideController|mask|png|jpe?g|psd|tga|tiff?|exr|hdr|bmp|" +
+                                               @"unitypackage|zip|rar|7z|blend|spp|vrm|glb|gltf|obj|dae|wav|mp3|ogg|shader|mesh|json|txt|bin|splats?";
+        private static readonly Regex AssetFile = Rx(
+            @"(?:(?<=[\\/])[^\\/\r\n""'<>|*?:]{1,160}?|(?<![^\s'""“(\[=,:])[^\s\\/'""“”()\[\]=,:;]{1,160}?)\.(" + AssetExtensions + @")\b");
+        private static readonly Regex SingleQuotedName = Rx(@"(?<!\w)'[^'\r\n]{1,160}'(?!\w)", CaseSensitive);
+
         private static readonly HashSet<string> CommonNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "user", "users", "admin", "administrator", "owner", "guest", "default", "unity", "home", "test", "dev", "root", "public", "desktop"
@@ -211,6 +218,32 @@ namespace Orbiters.Toolkit.Editor
             try
             {
                 text = Mask(text);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return null;
+            }
+
+            return text.Length <= limit ? text : text.Substring(0, limit);
+        }
+
+        /// <summary>
+        /// A trail entry masked like a report (<see cref="Redact"/>), then with what a tool's ordinary log lines name hidden
+        /// too: asset file names ("[file].fbx", the folders before them were masked already) and single-quoted names
+        /// ('[name]'); cut to <paramref name="limit"/>. Null when it could not be masked in time.
+        /// </summary>
+        internal string RedactTrail(string text, int limit)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                text = Mask(text);
+                text = text.IndexOf('.') >= 0 ? AssetFile.Replace(text, "[file].$1") : text;
+                text = text.IndexOf('\'') >= 0 ? SingleQuotedName.Replace(text, "'" + HiddenName + "'") : text;
             }
             catch (RegexMatchTimeoutException)
             {

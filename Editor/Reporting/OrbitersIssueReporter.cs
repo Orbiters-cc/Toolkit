@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading;
@@ -15,8 +17,14 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>The tool's name on the server ("My Avatar", "ReFit", "MCB").</summary>
         public string ToolName;
 
-        /// <summary>The start of its EditorPrefs keys: "MyAvatar" keeps "MyAvatar_ShareIssueLogs" and "MyAvatar_MinIssueSeverity".</summary>
+        /// <summary>
+        /// The start of its EditorPrefs keys: "MyAvatar" keeps "MyAvatar_ShareIssueLogs", "MyAvatar_MinIssueSeverity" and
+        /// "MyAvatar_DiagnosticsNoticeShown".
+        /// </summary>
         public string SettingsKey;
+
+        /// <summary>Its package ("orbiters.myavatar"): each report says its version.</summary>
+        public string PackageName;
 
         /// <summary>
         /// The namespaces of its code ("Orbiters.MyAvatar."): a Console entry is the tool's when the code that logged it
@@ -29,33 +37,35 @@ namespace Orbiters.Toolkit.Editor
         public string[] TestNamespaces = Array.Empty<string>();
 
         /// <summary>
-        /// For a tool whose own logger hands its logs to <see cref="OrbitersIssueReporter.Submit"/> instead of the
-        /// Console being read: called on the main thread with true when sharing starts and false when it stops, to
-        /// connect and disconnect that logger.
+        /// For a tool whose own logger hands its logs to <see cref="OrbitersIssueReporter.Submit"/> (and those below the
+        /// level sent to <see cref="OrbitersIssueReporter.Note"/>) instead of the Console being read: called on the main
+        /// thread with true when sharing starts and false when it stops, to connect and disconnect that logger.
         /// </summary>
         public Action<OrbitersIssueReporter, bool> Feed;
 
         /// <summary>Where reports go; Orbiters' "bugs" route on the server in use when null.</summary>
         public Func<string> Endpoint;
 
-        /// <summary>Whether reports may be sent now (e.g. not while the tool knows the server is unreachable); always when null.</summary>
-        public Func<bool> CanSend;
-
         /// <summary>
-        /// True for a tool whose diagnostics are sent until the person turns them off (its owner's decision: the tool
-        /// must then tell the person so before anything is sent, see <see cref="OrbitersIssueReporter.HasChoice"/>);
-        /// false, the default, for a tool whose diagnostics are sent only once the person turns them on.
+        /// Whether reports may be sent now (e.g. not while the tool knows the server is unreachable); always when null.
+        /// Nothing is ever sent before the tool told the person (<see cref="OrbitersIssueReporter.NoticeShown"/>) or they chose.
         /// </summary>
-        public bool SharedByDefault;
+        public Func<bool> CanSend;
     }
 
     /// <summary>
-    /// A tool's opt-in reporting of its own warnings and errors to Orbiters, one service for every tool. Off by default
-    /// and per computer (EditorPrefs); the lowest level sent is the tool's choice. A log is the tool's when its stack trace
-    /// says so (<see cref="IssueReporterOptions.Namespaces"/>), or when the tool's logger hands it over
-    /// (<see cref="Submit"/>); each log belongs to one tool at most, tests' logs to none. Reports wait in a bounded queue
-    /// (<see cref="IssueReportQueue"/>), at most 60 go per editor session (the limits are each tool's), and each is masked
-    /// (<see cref="IssueRedactor"/>) on the main thread right before it is sent, with the signed-in token when there is one.
+    /// A tool's reporting of its own warnings and errors to Orbiters, one service for every tool. On until the person turns
+    /// it off, per computer (EditorPrefs; Enzo, 2026-12-02: the whole ecosystem is in beta, and opt-in diagnostics brought
+    /// no report at all), and nothing leaves before the tool has told the person once (<see cref="DiagnosticsNotice"/>,
+    /// <see cref="NoticeShown"/>). The lowest level sent on its own is the tool's choice (Warning by default). A log is the
+    /// tool's when its stack trace says so (<see cref="IssueReporterOptions.Namespaces"/>), or when the tool hands it over
+    /// (<see cref="Submit"/>, <see cref="Note"/>, <see cref="Shown"/>); each log belongs to one tool at most, tests' logs to
+    /// none. Every log of the tool, of any level, joins its trail (<see cref="IssueTrail"/>), whose latest entries go with
+    /// the next report; milestones the tool records (<see cref="Event"/>) join the trail and are sent as reports of their
+    /// own. Reports wait in a bounded queue (<see cref="IssueReportQueue"/>); per editor session at most
+    /// <see cref="SessionLimit"/> logs and, on a budget of their own, <see cref="EventLimit"/> events go (the limits are each
+    /// tool's), and each is masked (<see cref="IssueRedactor"/>), trail included, on the main thread right before it is
+    /// sent, with the signed-in token when there is one.
     /// </summary>
     public sealed class OrbitersIssueReporter
     {
@@ -64,7 +74,9 @@ namespace Orbiters.Toolkit.Editor
 
         // An exception a tool logs is an error it met, not a crash: the server's FATAL is not used.
         private static readonly string[] SeverityNames = { "INFO", "WARN", "ERROR", "ERROR" };
-        internal const int MessageLimit = 4000, StackLimit = 12000, SessionLimit = 60;
+        // Logs and events have budgets of their own: events never use what warnings and errors need.
+        internal const int MessageLimit = 4000, StackLimit = 12000, SessionLimit = 60, EventLimit = 40;
+        internal const string ShownPrefix = "Shown: ";
         private static readonly TimeSpan OfflinePause = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
         private static readonly char[] Whitespace = { ' ', '\n', '\r', '\t' };
@@ -74,15 +86,23 @@ namespace Orbiters.Toolkit.Editor
         private readonly string[] testNamespaces;
         private readonly string shareKey;
         private readonly string levelKey;
+        private readonly string noticeKey;
         private readonly string sentKey;
+        private readonly string eventsKey;
         private readonly string signaturesKey;
+        private readonly string trailKey;
         internal readonly IssueReportQueue Queue = new IssueReportQueue();
+        internal readonly IssueTrail Trail = new IssueTrail();
         private volatile bool sharing;
         private volatile int minSeverity = 2;
         private bool fed;
         private bool sending;
         private DateTime offlineUntil;
         private CancellationTokenSource activeRequest;
+        // The report being sent: not remembered as reported if a script reload cancels it.
+        private IssueReport inFlight;
+        // Events sent this session, read once (Event may be called from any thread; SessionState is the main thread's).
+        private volatile int eventsSent;
 
         /// <summary>Sends a report: tests replace it.</summary>
         internal Func<string, string, IssuePayload, CancellationToken, Task> Transport = (url, token, payload, cancel) =>
@@ -110,11 +130,18 @@ namespace Orbiters.Toolkit.Editor
             testNamespaces = Copy(options.TestNamespaces);
             shareKey = options.SettingsKey + "_ShareIssueLogs";
             levelKey = options.SettingsKey + "_MinIssueSeverity";
+            noticeKey = options.SettingsKey + "_DiagnosticsNoticeShown";
             sentKey = "Orbiters.IssueReports." + options.SettingsKey + ".Sent";
+            eventsKey = "Orbiters.IssueReports." + options.SettingsKey + ".Events";
             signaturesKey = "Orbiters.IssueReports." + options.SettingsKey + ".Signatures";
-            // What was reported before a script reload or Play mode is not reported again within the hour.
+            trailKey = "Orbiters.IssueReports." + options.SettingsKey + ".Trail";
+            // What was reported before a script reload or Play mode is not reported again within the hour, and what was
+            // logged before it still goes with the next report (an install that compiles scripts reloads them).
             Queue.LoadSignatures(SessionState.GetString(signaturesKey, string.Empty));
             SessionState.EraseString(signaturesKey);
+            Trail.Load(SessionState.GetString(trailKey, string.Empty));
+            SessionState.EraseString(trailKey);
+            eventsSent = SessionState.GetInt(eventsKey, 0);
         }
 
         /// <summary>The reporter of a tool, created once at load ([InitializeOnLoad]); a second one with the same tool name replaces the first.</summary>
@@ -128,13 +155,13 @@ namespace Orbiters.Toolkit.Editor
 
         public string ToolName => options.ToolName;
 
-        /// <summary>
-        /// Whether the tool's diagnostics are sent: the person's choice, kept for every project on this computer; until
-        /// they make one, off, or on for a tool that shares by default (<see cref="IssueReporterOptions.SharedByDefault"/>).
-        /// </summary>
+        /// <summary>The settings changed (sharing turned on or off, the notice answered): main thread.</summary>
+        public event Action Changed;
+
+        /// <summary>Whether the tool's diagnostics are sent: the person's choice, kept for every project on this computer; on until they make one.</summary>
         public bool ShareIssueLogs
         {
-            get => EditorPrefs.GetBool(shareKey, options.SharedByDefault);
+            get => EditorPrefs.GetBool(shareKey, true);
             set
             {
                 EditorPrefs.SetBool(shareKey, value);
@@ -156,11 +183,36 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>Whether the person turned sharing on or off themselves on this computer (in any project).</summary>
         public bool HasChoice => EditorPrefs.HasKey(shareKey);
 
+        /// <summary>
+        /// Whether the tool's notice saying its diagnostics are sent (<see cref="DiagnosticsNotice"/>) was shown on this
+        /// computer: nothing is sent before it was, unless the person chose.
+        /// </summary>
+        public bool NoticeShown
+        {
+            get => EditorPrefs.GetBool(noticeKey, false);
+            set
+            {
+                if (value == NoticeShown)
+                {
+                    return;
+                }
+
+                EditorPrefs.SetBool(noticeKey, value);
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>Whether the tool still shows its notice: until the person answers it, or chooses with the switch.</summary>
+        public bool NoticeNeeded => !HasChoice;
+
         /// <summary>What the tool's switch must say: what is sent, with what, where it applies and what is removed first.</summary>
         public string ConsentText =>
-            "Sends " + ToolName + "'s own warnings and errors to Orbiters, with their stack traces, so they can be fixed. " +
-            (options.SharedByDefault ? "On until you turn it off; your choice" : "Off by default; once on, it") +
-            " applies to every Unity project on this computer. While you are signed in, reports are linked to your Orbiters account. Before anything is " +
+            "Sends " + ToolName + "'s own warnings and errors, also those it shows you in its window, to Orbiters with their stack traces, so " +
+            "they can be fixed. Each report also carries " + ToolName + "'s latest log lines before it (at most 40, of any level), the versions of " +
+            ToolName + ", Unity, your operating system and the Orbiters, VRChat SDK, VRCFury, shader and avatar build packages in the project, and a " +
+            "random id that groups the reports of one Unity session. It can also send a short note when something you asked for ends, such as an " +
+            "install or a fit: what was done, with counts and durations, never file, item or avatar names. On until you turn it off; your choice " +
+            "applies to every Unity project on this computer. While you are signed in, reports are linked to your Orbiters account. Before anything is " +
             "sent, tokens, keys, passwords, cookies, e-mail addresses, web links (Orbiters' own aside), VRChat ids and account names, your user and " +
             "computer names and folder paths are removed. Repeats are folded and reports are rate limited; Unity's and other packages' logs are never sent.";
 
@@ -172,6 +224,9 @@ namespace Orbiters.Toolkit.Editor
             if (!sharing)
             {
                 Queue.Clear();
+                Trail.Clear();
+                // Turned off: a report on its way stops too.
+                CancelRequest();
             }
 
             if (options.Feed != null && fed != sharing)
@@ -188,10 +243,112 @@ namespace Orbiters.Toolkit.Editor
             }
 
             IssueReporting.Update();
+            Changed?.Invoke();
         }
 
         /// <summary>A log from the tool's own logger, with the stack trace of the code that logged it. Any thread.</summary>
         public void Submit(string message, string stack, LogType type) => Accept(message, stack, type, DateTime.UtcNow);
+
+        /// <summary>
+        /// A log from the tool's own logger below the level sent: it only joins the trail, so no stack trace is needed (a
+        /// logger takes none for it). Any thread.
+        /// </summary>
+        public void Note(string message, LogType type) => Note(message, type, DateTime.UtcNow);
+
+        /// <summary>
+        /// A milestone the tool records on purpose, with counts and outcome and never file, item or avatar names, e.g.
+        /// "Gallery install: done in 4.2 s, 3 parts": it joins the trail and is sent as an INFO report of its own whatever
+        /// the level sent (masked, rate limited, on its own session budget, only while sharing). Any thread.
+        /// </summary>
+        public void Event(string text)
+        {
+            var now = DateTime.UtcNow;
+            if (!sharing || string.IsNullOrEmpty(text) || IsQuiet(now))
+            {
+                return;
+            }
+
+            // An event that would not be sent only joins the trail: no stack trace is taken for it.
+            if (eventsSent >= EventLimit || Queue.EventsFull)
+            {
+                Note(text, LogType.Log, now);
+                return;
+            }
+
+            Event(text, now, new StackTrace(1, false).ToString());
+        }
+
+        /// <summary>
+        /// A failure or warning the tool shows the person in its window without logging it to the Console (successes are
+        /// <see cref="Event"/>s with counts; an Info <paramref name="type"/> is ignored). It is the tool's log like any other
+        /// ("Shown: " before it), sent from the level chosen, else kept in the trail. <paramref name="text"/> is what the
+        /// window says with every item, file, avatar and object name left out (the masking cannot recognise them): the call
+        /// site writes that version, or uses <see cref="WithoutNames"/> with the names it knows. With
+        /// <paramref name="exception"/>, it is sent as that exception (its type after the text) with its stack trace. The
+        /// stack trace is only taken for what will be queued. Any thread.
+        /// </summary>
+        public void Shown(string text, LogType type = LogType.Warning, Exception exception = null)
+        {
+            if (exception != null)
+            {
+                type = LogType.Exception;
+            }
+
+            int level = LevelOf(type);
+            var now = DateTime.UtcNow;
+            if (level < 2 || string.IsNullOrEmpty(text) || !sharing || IsQuiet(now))
+            {
+                return;
+            }
+
+            string message = ShownPrefix + text + (exception != null ? " (" + exception.GetType().FullName + ")" : string.Empty);
+            if (level < minSeverity || Queue.WouldFold(SeverityNames[level - 1], message, now))
+            {
+                Note(message, type, now);
+                return;
+            }
+
+            string caller = new StackTrace(1, false).ToString();
+            string stack = exception?.StackTrace is string thrown && thrown.Length > 0 ? thrown + "\n" + caller : caller;
+            Accept(message, stack, type, now);
+        }
+
+        /// <summary>
+        /// <paramref name="text"/> with each of <paramref name="names"/> (an item's, avatar's, object's or file's, at least two
+        /// characters) replaced by "[name]" where it stands as a word of its own (not inside a longer word), longest first,
+        /// ignoring case: the version of a shown text a call site gives <see cref="Shown"/> when it knows the names in it.
+        /// </summary>
+        public static string WithoutNames(string text, IEnumerable<string> names)
+        {
+            if (string.IsNullOrEmpty(text) || names == null)
+            {
+                return text;
+            }
+
+            foreach (string name in names.Where(n => n != null && n.Trim().Length >= 2).Select(n => n.Trim())
+                         .Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(n => n.Length))
+            {
+                int from = 0, at;
+                while (from < text.Length && (at = text.IndexOf(name, from, StringComparison.OrdinalIgnoreCase)) >= 0)
+                {
+                    int end = at + name.Length;
+                    bool word = (at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsLetterOrDigit(text[end]));
+                    if (!word)
+                    {
+                        from = at + 1;
+                        continue;
+                    }
+
+                    text = text.Substring(0, at) + IssueRedactor.HiddenName + text.Substring(end);
+                    from = at + IssueRedactor.HiddenName.Length;
+                }
+            }
+
+            return text;
+        }
+
+        /// <inheritdoc cref="WithoutNames(string, IEnumerable{string})"/>
+        public static string WithoutNames(string text, params string[] names) => WithoutNames(text, (IEnumerable<string>)names);
 
         /// <summary>Whether a Console entry with this stack trace would be reported as this tool's (whatever the settings).</summary>
         public bool IsOwnLog(string stack, LogType type) =>
@@ -235,13 +392,13 @@ namespace Orbiters.Toolkit.Editor
         private bool Owns(string frame) => Claim(frame) > 0;
 
         /// <summary>
-        /// Queues a log of this tool's when sharing is on, its level is sent and no test logged it (<paramref name="testsChecked"/>:
-        /// the caller looked already). Any thread.
+        /// Adds a log of this tool's to the trail when sharing is on and no test logged it (<paramref name="testsChecked"/>:
+        /// the caller looked already), and queues it when its level is sent. Any thread.
         /// </summary>
         internal bool Accept(string message, string stack, LogType type, DateTime now, bool testsChecked = false)
         {
             int level = LevelOf(type);
-            if (!sharing || level < minSeverity || string.IsNullOrEmpty(message) || IsQuiet(now))
+            if (!sharing || string.IsNullOrEmpty(message) || IsQuiet(now))
             {
                 return false;
             }
@@ -252,12 +409,53 @@ namespace Orbiters.Toolkit.Editor
                 return false;
             }
 
+            long entry = Trail.Add(now, SeverityNames[level - 1], message);
+            if (level < minSeverity)
+            {
+                return false;
+            }
+
             return Queue.Enqueue(new IssueReport
             {
                 Message = Keep(message, IssueReportQueue.MessageKeep),
                 Stack = Keep(stack, IssueReportQueue.StackKeep),
                 Type = type,
-                Severity = SeverityNames[level - 1]
+                Severity = SeverityNames[level - 1],
+                Trail = Trail.Before(entry, IssueTrail.SentLimit)
+            }, now);
+        }
+
+        internal void Note(string message, LogType type, DateTime now)
+        {
+            if (sharing && !string.IsNullOrEmpty(message) && !IsQuiet(now))
+            {
+                Trail.Add(now, SeverityNames[LevelOf(type) - 1], message);
+            }
+        }
+
+        /// <summary><see cref="Event(string)"/> recorded at <paramref name="now"/> by the code of <paramref name="stack"/> (a test's is never sent).</summary>
+        internal bool Event(string text, DateTime now, string stack)
+        {
+            if (!sharing || string.IsNullOrEmpty(text) || IsQuiet(now))
+            {
+                return false;
+            }
+
+            if (IssueStackTrace.HasTestFrame(stack))
+            {
+                TestsSeen(now);
+                return false;
+            }
+
+            long entry = Trail.Add(now, SeverityNames[0], text);
+            return Queue.Enqueue(new IssueReport
+            {
+                Message = Keep(text, IssueReportQueue.MessageKeep),
+                Stack = string.Empty,
+                Type = LogType.Log,
+                Severity = SeverityNames[0],
+                Event = true,
+                Trail = Trail.Before(entry, IssueTrail.SentLimit)
             }, now);
         }
 
@@ -271,8 +469,13 @@ namespace Orbiters.Toolkit.Editor
 
             if (SessionState.GetInt(sentKey, 0) >= SessionLimit)
             {
-                Queue.Clear();
-                return;
+                Queue.DropLogs();
+            }
+
+            eventsSent = SessionState.GetInt(eventsKey, 0);
+            if (eventsSent >= EventLimit)
+            {
+                Queue.DropEvents();
             }
 
             if (Queue.TryTake(now, out var report))
@@ -292,6 +495,7 @@ namespace Orbiters.Toolkit.Editor
         internal async Task SendAsync(IssueReport report)
         {
             sending = true;
+            inFlight = report;
             var cancel = new CancellationTokenSource(RequestTimeout);
             activeRequest = cancel;
             try
@@ -305,18 +509,40 @@ namespace Orbiters.Toolkit.Editor
                     return;
                 }
 
-                SessionState.SetInt(sentKey, SessionState.GetInt(sentKey, 0) + 1);
                 var payload = new IssuePayload
                 {
                     message = message,
                     severity = report.Severity,
-                    errorType = report.Type.ToString(),
+                    errorType = report.Event ? "Event" : report.Type.ToString(),
                     tool = ToolName,
                     stackTrace = stack,
                     userAgent = "Unity " + Application.unityVersion,
-                    browserInfo = new IssuePayload.EditorInfo { unityVersion = Application.unityVersion, platform = Application.platform.ToString() }
+                    browserInfo = new IssuePayload.EditorInfo
+                    {
+                        toolVersion = string.IsNullOrEmpty(options.PackageName) ? null : IssueContext.VersionOf(options.PackageName),
+                        unityVersion = Application.unityVersion,
+                        platform = Application.platform.ToString(),
+                        os = SystemInfo.operatingSystem,
+                        session = IssueContext.Session,
+                        kind = report.Event ? "event" : "log",
+                        packages = IssueContext.Packages(),
+                        trail = MaskTrail(redactor, report.Trail)
+                    }
                 };
                 string url = options.Endpoint?.Invoke() ?? OrbitersEnvironment.ApiUrl("bugs");
+                // Turned off while it was being masked (here or in another editor): it never goes.
+                if (!sharing || cancel.IsCancellationRequested || !ShareIssueLogs)
+                {
+                    return;
+                }
+
+                string budget = report.Event ? eventsKey : sentKey;
+                SessionState.SetInt(budget, SessionState.GetInt(budget, 0) + 1);
+                if (report.Event)
+                {
+                    eventsSent = SessionState.GetInt(eventsKey, 0);
+                }
+
                 await Transport(url, Token(), payload, cancel.Token);
             }
             // The server could not be reached: wait before the next report instead of trying each one.
@@ -346,20 +572,52 @@ namespace Orbiters.Toolkit.Editor
                     activeRequest = null;
                 }
 
+                if (inFlight == report)
+                {
+                    inFlight = null;
+                }
+
                 cancel.Dispose();
                 sending = false;
             }
         }
 
-        /// <summary>Script reload or quitting: nothing waits and nothing is in flight; what was reported is remembered for the session.</summary>
+        /// <summary>
+        /// The trail entries taken with a report, oldest first, each masked like its report and its file names and
+        /// single-quoted names hidden too (<see cref="IssueRedactor.RedactTrail"/>), cut to <see cref="IssueTrail.TextLimit"/>
+        /// (one that could not be masked in time is left out).
+        /// </summary>
+        private static List<IssuePayload.TrailEntry> MaskTrail(IssueRedactor redactor, List<IssueTrail.Entry> entries)
+        {
+            var masked = new List<IssuePayload.TrailEntry>();
+            foreach (var entry in entries ?? new List<IssueTrail.Entry>())
+            {
+                string text = redactor.RedactTrail(entry.Shown, IssueTrail.TextLimit);
+                if (!string.IsNullOrEmpty(text))
+                {
+                    masked.Add(new IssuePayload.TrailEntry { at = IssueTrail.Time(entry.At), level = entry.Level, text = text });
+                }
+            }
+
+            return masked;
+        }
+
+        /// <summary>Script reload or quitting: nothing waits and nothing is in flight; what was reported and the trail are remembered for the session.</summary>
         internal void Stop()
         {
             if (sharing)
             {
-                SessionState.SetString(signaturesKey, Queue.SaveSignatures());
+                // Only what went is remembered: a warning still waiting is reported again after the reload.
+                SessionState.SetString(signaturesKey, Queue.SaveSignatures(inFlight?.Signature));
+                SessionState.SetString(trailKey, Trail.Save());
             }
 
             Queue.Clear();
+            CancelRequest();
+        }
+
+        private void CancelRequest()
+        {
             try
             {
                 activeRequest?.Cancel();
@@ -370,11 +628,12 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
+        // Never before the person was told (the notice) or chose; then when the tool allows it.
         private bool MaySend()
         {
             try
             {
-                return options.CanSend == null || options.CanSend();
+                return (NoticeShown || HasChoice) && (options.CanSend == null || options.CanSend());
             }
             catch (Exception)
             {
@@ -451,10 +710,28 @@ namespace Orbiters.Toolkit.Editor
         public string userAgent;
         public EditorInfo browserInfo;
 
+        /// <summary>The route's free "browserInfo" object; the same fields as the desktop app's and the admin page's.</summary>
         internal sealed class EditorInfo
         {
+            public string toolVersion;
             public string unityVersion;
             public string platform;
+            public string os;
+            public string session;
+            /// <summary>"log", or "event" for a milestone the tool recorded on purpose.</summary>
+            public string kind;
+            public Dictionary<string, string> packages;
+            /// <summary>The tool's latest entries before the report, oldest first.</summary>
+            public List<TrailEntry> trail;
+        }
+
+        internal sealed class TrailEntry
+        {
+            /// <summary>ISO 8601, UTC.</summary>
+            public string at;
+            /// <summary>"INFO", "WARN" or "ERROR".</summary>
+            public string level;
+            public string text;
         }
     }
 
@@ -479,6 +756,7 @@ namespace Orbiters.Toolkit.Editor
         private static double nextTestCheck;
         private static MethodInfo isRunActive;
         private static bool testRunnerLooked;
+        private static bool runActive;
 
         static IssueReporting()
         {
@@ -500,7 +778,27 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
-        internal static bool Quiet(DateTime now) => now.Ticks < Interlocked.Read(ref quietUntil);
+        // Set by the Test Runner's own run started and finished callbacks (IssueTestRuns): quiet for the whole run, from
+        // its first test on, not from the first poll after it.
+        private static volatile bool testRunning;
+
+        internal static bool Quiet(DateTime now) => testRunning || now.Ticks < Interlocked.Read(ref quietUntil);
+
+        /// <summary>The Test Runner started a run: nothing is kept or sent until it finished (and for a while after).</summary>
+        internal static void TestRunStarted()
+        {
+            testRunning = true;
+            TestsSeen(DateTime.UtcNow);
+        }
+
+        /// <summary>The Test Runner finished a run: quiet a while more, as after any test's log.</summary>
+        internal static void TestRunFinished()
+        {
+            testRunning = false;
+            TestsSeen(DateTime.UtcNow);
+        }
+
+        internal static bool TestRunning => testRunning;
 
         /// <summary>A test logged: nothing is reported for a while, and what waits is dropped.</summary>
         internal static void TestsSeen(DateTime now)
@@ -509,6 +807,7 @@ namespace Orbiters.Toolkit.Editor
             foreach (var reporter in reporters)
             {
                 reporter.Queue.Clear();
+                reporter.Trail.Clear();
             }
         }
 
@@ -654,14 +953,15 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
-        // Unity's Test Runner has no public "is a run going on" outside its callbacks; its internal one, looked up once
-        // and asked at most once a second. Without it, tests are still recognised by their stack traces.
+        // The fallback when the Test Runner's callbacks are not there (IssueTestRuns): its internal "is a run going on",
+        // looked up once and asked at most once a second (its last answer holds meanwhile). Without either, tests are
+        // still recognised by their stack traces.
         private static bool TestRunActive()
         {
             double time = EditorApplication.timeSinceStartup;
             if (time < nextTestCheck)
             {
-                return false;
+                return runActive;
             }
 
             nextTestCheck = time + 1d;
@@ -678,12 +978,12 @@ namespace Orbiters.Toolkit.Editor
                     }
                 }
 
-                return isRunActive != null && (bool)isRunActive.Invoke(null, null);
+                return runActive = isRunActive != null && (bool)isRunActive.Invoke(null, null);
             }
             catch (Exception)
             {
                 isRunActive = null;
-                return false;
+                return runActive = false;
             }
         }
 

@@ -46,7 +46,12 @@ namespace Orbiters.Toolkit.Editor
             var shader = string.IsNullOrEmpty(name) ? null : Shader.Find(name);
             string guid = m.GetTag("OriginalShaderGUID", false);
             if (!shader && !string.IsNullOrEmpty(guid)) shader = AssetDatabase.LoadAssetAtPath<Shader>(AssetDatabase.GUIDToAssetPath(guid));
-            if (!shader && name.IndexOf("poiyomi", StringComparison.OrdinalIgnoreCase) >= 0) shader = Shader.Find(".poiyomi/Poiyomi Toon");
+            // A locked shader is named "Hidden/Locked/<original>/<material hash>": a copy whose tags were rewritten since (another
+            // tool replacing its tag map) still says which shader it came from.
+            string locked = m.shader.name.Substring("Hidden/Locked/".Length);
+            int hash = locked.LastIndexOf('/');
+            if (!shader && hash > 0) shader = Shader.Find(locked.Substring(0, hash));
+            if (!shader && (name ?? locked).IndexOf("poiyomi", StringComparison.OrdinalIgnoreCase) >= 0) shader = Shader.Find(".poiyomi/Poiyomi Toon");
             return shader;
         }
 
@@ -76,7 +81,9 @@ namespace Orbiters.Toolkit.Editor
             if (!IsLocked(copy)) return;
             var name = copy.GetTag("OriginalShader", false);
             var shader = OriginalShader(copy);
-            if (!shader) throw new InvalidOperationException("Install the original shader to edit " + copy.name + ": " + name);
+            if (!shader) throw new InvalidOperationException(string.IsNullOrEmpty(name)
+                ? copy.name + " uses a locked (optimized) shader whose original can't be found: unlock it in its Inspector, then try again."
+                : "Install the original shader to edit " + copy.name + ": " + name + ".");
             int queue = copy.renderQueue;
             string renderType = copy.GetTag("RenderType", false);
             string keywords = copy.GetTag("OriginalKeywords", false, string.Join(" ", copy.shaderKeywords));

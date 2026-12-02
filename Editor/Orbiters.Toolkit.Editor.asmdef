@@ -11,5 +11,12 @@
   "precompiledReferences": [
     "Newtonsoft.Json.dll"
   ],
-  "autoReferenced": true
+  "autoReferenced": true,
+  "versionDefines": [
+    {
+      "name": "com.unity.test-framework",
+      "expression": "1.1.0",
+      "define": "ORBITERS_TEST_FRAMEWORK"
+    }
+  ]
 }

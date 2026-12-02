@@ -1,5 +1,35 @@
 # Orbiters Toolkit
 
+## 0.5.9 — 2026-12-02
+
+- A locked (optimized) Poiyomi material that lost the tag naming its original shader is still recognised: the original
+  is read from the locked shader's own name.
+
+- **Issue reporting is on by default for every tool** (Enzo, 2026-12-02: the ecosystem is in beta, and opt-in
+  diagnostics brought no report at all). `IssueReporterOptions.SharedByDefault` is gone: every reporter sends until the
+  person turns it off, and nothing leaves before the tool has shown `DiagnosticsNotice` once on the computer
+  (`OrbitersIssueReporter.NoticeShown`, kept as `<SettingsKey>_DiagnosticsNoticeShown`) or the person chose.
+  `NoticeNeeded` says whether the notice still shows (until it is answered); `Changed` fires when sharing or the notice
+  changes.
+- **`DiagnosticsNotice`**, the compact card MCB showed, is now shared: a shield, "Error reports are on", one line,
+  "What is sent? · Turn off" and "Got it". Each tool places it at the bottom of its page and gives it its margins; it
+  hides itself once answered, here or with the tool's switch.
+- **Reports say more** (the route's `browserInfo`, the same fields as the desktop app's): the tool's version
+  (`IssueReporterOptions.PackageName`), Unity's, the operating system, a random id per editor run (`session`, shared by
+  every tool), `kind` ("log" or "event"), the versions of the Orbiters, VRChat SDK, VRCFury, shader and avatar build
+  packages in the project (at most 40) and `trail`: the tool's latest 40 entries before the report, oldest first, of
+  every level (also below the level sent and repeats the queue folds; the same line in a row is counted, "(×3)"), each
+  masked like the message and cut to 300 characters. The trail is kept across script reloads.
+- **`Event(text)`**: a milestone a tool records on purpose (counts and outcome, never names) joins the trail and is sent
+  as an INFO report of its own (`kind: "event"`) whatever the level sent; **`Shown(text, type, exception)`**: a message a
+  tool shows in its window without logging it is its log like any other ("Shown: …"); **`Note(message, type)`**: a log
+  below the level sent from a tool's own logger joins the trail without a stack trace.
+- Budgets per tool and editor session: 60 warnings and errors (as before) and, on a budget of their own, 40 events;
+  events wait in a lane of their own (16) that is sent after the logs waiting, so they never delay or use up what
+  warnings and errors need. "Send from" stays Warning by default: the trail and the events carry the Info lines.
+- Unity's Test Runner's "a run is active" answer now holds between its once-a-second checks: a report queued in between
+  is dropped like the others of a test run.
+
 ## 0.5.8 — 2026-12-01
 
 - **The avatar manifest lists the gallery assets the avatar carries** (`gallery`: asset id, name, version, setup, from the
