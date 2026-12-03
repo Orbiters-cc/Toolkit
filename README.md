@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.12 — 2026-12-03
+
+- **A photoshoot's arrangement is kept in the project** (`photoshoot.json` under `Assets`, found by the avatar's blueprint id, then by its object): pose, light, background, expression, effects, framing, text and the ref sheet's framing, with the person's own poses and backgrounds copied beside it. It is editor-only and never part of an upload.
+
 ## 0.5.11 — 2026-12-03
 
 - **A gallery setup question survives a script reload.** A question window ("Add / Update N4N0?") that was open when Unity
