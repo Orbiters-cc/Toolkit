@@ -9,7 +9,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
     internal static class PhotoshootBackgrounds
     {
         private static readonly PhotoshootLibrary<Texture2D> Library =
-            new PhotoshootLibrary<Texture2D>(PhotoshootLibrary.UserFolder("Backgrounds"), Read, ".png", ".jpg", ".jpeg");
+            new PhotoshootLibrary<Texture2D>(() => PhotoshootLibrary.UserFolder("Backgrounds"), Read, ".png", ".jpg", ".jpeg");
 
         internal static bool IsPicture(string path) => Library.Holds(path);
 
@@ -20,6 +20,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             if (!IsPicture(file)) throw new InvalidOperationException("Choose a PNG or JPEG picture.");
             string path = Library.NewPath(Path.GetFileNameWithoutExtension(file), Path.GetExtension(file).ToLowerInvariant());
+            File.Copy(file, path);
+            return path;
+        }
+
+        /// <summary>Takes a picture a project kept with its photoshoot setup back into the folder as <paramref name="name"/>.</summary>
+        internal static string Restore(string file, string name)
+        {
+            if (!IsPicture(file)) throw new InvalidOperationException("Choose a PNG or JPEG picture.");
+            string path = Library.NewPath(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(file) : name, Path.GetExtension(file).ToLowerInvariant());
             File.Copy(file, path);
             return path;
         }

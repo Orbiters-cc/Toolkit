@@ -9,9 +9,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 {
     internal static class PhotoshootLibrary
     {
+        /// <summary>Where the user's folders are; tests point it at a temporary folder (null: the user's own).</summary>
+        internal static string UserRoot;
+
         /// <summary>The user's own folder for one kind of photoshoot item, shared by every project.</summary>
         internal static string UserFolder(string name) =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orbiters", "Photoshoot", name);
+            Path.Combine(UserRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orbiters", "Photoshoot"), name);
     }
 
     /// <summary>
@@ -26,14 +29,18 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private readonly Func<string, T> read;
 
         /// <param name="read">Reads a file of the library; null when it can't be read.</param>
-        internal PhotoshootLibrary(string folder, Func<string, T> read, params string[] extensions)
+        internal PhotoshootLibrary(string folder, Func<string, T> read, params string[] extensions) : this(() => folder, read, extensions) { }
+
+        /// <param name="folder">The folder, asked each time (<see cref="PhotoshootLibrary.UserRoot"/> can move it).</param>
+        internal PhotoshootLibrary(Func<string> folder, Func<string, T> read, params string[] extensions)
         {
-            Folder = folder;
+            this.folder = folder;
             this.read = read;
             this.extensions = extensions;
         }
 
-        internal string Folder { get; }
+        private readonly Func<string> folder;
+        internal string Folder => folder();
 
         /// <summary>Whether <paramref name="path"/> has one of the library's extensions.</summary>
         internal bool Holds(string path) => extensions.Contains(Path.GetExtension(path ?? string.Empty).ToLowerInvariant());

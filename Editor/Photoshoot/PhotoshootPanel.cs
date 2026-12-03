@@ -56,6 +56,11 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         public IReadOnlyList<string> TextFonts;
         /// <summary>Called once a change to the thumbnail's text is done (not during a drag), so the host can keep it.</summary>
         public Action<PhotoshootText> TextChanged;
+        /// <summary>
+        /// The host captures with its own Save button (<see cref="PhotoshootPanel.CaptureShot"/>): the shot rows offer only
+        /// Browse, so nothing in the panel looks like it takes or keeps the picture by itself.
+        /// </summary>
+        public bool HostSaves;
     }
 
     /// <summary>Live photoshoot editor: preview, shot capture, framing controls and pose, light, background and expression pickers.</summary>
@@ -201,10 +206,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             {
                 bool chosen = IsFixed(pair.Key);
                 var row = pair.Value;
-                row.Primary.text = chosen ? "Retake" : "Capture";
-                row.Primary.tooltip = chosen ? "Discard this image and follow the live preview again." : $"Capture the live preview as the {ShotName(pair.Key).ToLowerInvariant()}.";
-                row.Primary.EnableInClassList("ps-pill--accent", !chosen);
-                row.Primary.SetEnabled(!InputBlocked() && (chosen || CanGenerate()));
+                if (row.Primary != null)
+                {
+                    row.Primary.text = chosen ? "Retake" : "Capture";
+                    row.Primary.tooltip = chosen ? "Discard this image and follow the live preview again." : $"Capture the live preview as the {ShotName(pair.Key).ToLowerInvariant()}.";
+                    row.Primary.EnableInClassList("ps-pill--accent", !chosen);
+                    row.Primary.SetEnabled(!InputBlocked() && (chosen || CanGenerate()));
+                }
                 row.Browse.SetEnabled(!InputBlocked());
                 row.Dot.EnableInClassList("ps-dot--set", chosen);
                 var size = CaptureSize(pair.Key);
@@ -331,15 +339,20 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 entry.Detail.AddToClassList("ps-shot__detail");
                 text.Add(entry.Detail);
 
-                entry.Primary = CreateButton("Capture", () =>
+                if (!options.HostSaves)
                 {
-                    if (IsFixed(shotKind)) Retake(shotKind);
-                    else Capture(shotKind);
-                }, "ps-pill");
-                row.Add(entry.Primary);
+                    entry.Primary = CreateButton("Capture", () =>
+                    {
+                        if (IsFixed(shotKind)) Retake(shotKind);
+                        else Capture(shotKind);
+                    }, "ps-pill");
+                    row.Add(entry.Primary);
+                }
                 entry.Browse = CreateButton("Browse", () => Browse(shotKind), "ps-pill");
                 entry.Browse.AddToClassList("ps-pill--ghost");
-                entry.Browse.tooltip = "Use an image file instead.";
+                entry.Browse.tooltip = options.HostSaves
+                    ? $"Use an image file as the {ShotName(shotKind).ToLowerInvariant()} instead of taking one."
+                    : "Use an image file instead.";
                 row.Add(entry.Browse);
                 shotRows[shotKind] = entry;
             }
@@ -468,9 +481,20 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             message.style.display = string.IsNullOrWhiteSpace(text) ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
-        private void Capture(PhotoshootService.ShotKind shotKind)
+        /// <summary>
+        /// Captures the shot as the live preview shows it (with its text) and hands it to <see cref="PhotoshootOptions.SetShot"/>,
+        /// for a host's own Save button. False, with <see cref="PhotoshootState.Error"/> set, when nothing was captured.
+        /// </summary>
+        public bool CaptureShot(PhotoshootService.ShotKind shotKind) => Capture(shotKind);
+
+        private bool Capture(PhotoshootService.ShotKind shotKind)
         {
-            if (state.IsGenerating || !CanGenerate()) return;
+            if (state.IsGenerating || !CanGenerate())
+            {
+                if (!state.IsGenerating && AvatarRoot == null) state.Error = "The avatar is gone: nothing to capture.";
+                return false;
+            }
+            bool captured = false;
             state.IsGenerating = true;
             state.Error = null;
             try
@@ -480,8 +504,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 var text = TextOn && shotKind == PhotoshootService.ShotKind.Thumbnail ? state.Text : null;
                 var texture = state.Capture(AvatarRoot, shotKind, size, withShotEffect: !plain, text: text);
                 options.SetShot?.Invoke(shotKind, texture);
+                captured = true;
                 // A host that keeps following the live preview after a capture gets a confirmation instead of a Retake.
-                state.Status = IsFixed(shotKind) ? null : $"{ShotName(shotKind)} captured";
+                state.Status = IsFixed(shotKind) || options.HostSaves ? null : $"{ShotName(shotKind)} captured";
             }
             catch (Exception ex)
             {
@@ -495,6 +520,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
             Refresh();
             options.Changed?.Invoke();
+            return captured;
         }
 
         private void Retake(PhotoshootService.ShotKind shotKind)

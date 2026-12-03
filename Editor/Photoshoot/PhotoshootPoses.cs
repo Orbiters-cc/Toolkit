@@ -18,7 +18,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
     {
         private const string Extension = ".json";
         private static readonly PhotoshootLibrary<AnimationClip> Library =
-            new PhotoshootLibrary<AnimationClip>(PhotoshootLibrary.UserFolder("Poses"), Read, Extension);
+            new PhotoshootLibrary<AnimationClip>(() => PhotoshootLibrary.UserFolder("Poses"), Read, Extension);
 
         [Serializable]
         private sealed class StoredPose
@@ -65,6 +65,19 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             if (!clip.humanMotion) throw new InvalidOperationException(name + " is not a humanoid animation (a model's needs its rig set to Humanoid).");
             string path = Library.NewPath(name, Extension);
             Write(clip, path);
+            return path;
+        }
+
+        /// <summary>
+        /// Takes a saved pose file (a copy a project kept with its photoshoot setup) back into the library under its own
+        /// name and returns the library's file.
+        /// </summary>
+        internal static string Restore(string file, string name)
+        {
+            if (!string.Equals(Path.GetExtension(file), Extension, StringComparison.OrdinalIgnoreCase) || Read(file) == null)
+                throw new InvalidOperationException(Path.GetFileName(file) + " is not a saved pose.");
+            string path = Library.NewPath(string.IsNullOrWhiteSpace(name) ? "Pose" : name, Extension);
+            File.Copy(file, path);
             return path;
         }
 
