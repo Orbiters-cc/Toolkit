@@ -1,5 +1,11 @@
 # Orbiters Toolkit
 
+## 0.5.11 — 2026-12-03
+
+- **A gallery setup question survives a script reload.** A question window ("Add / Update N4N0?") that was open when Unity
+  reloaded its scripts could come back invalid and invisible, and the request then waited for ever. After every reload the
+  Toolkit now closes such leftover windows without counting that as "Not now" and asks again in a new, focused window.
+
 ## 0.5.10 — 2026-12-02
 
 - **N4N0's world anchor reads from the eyes, turned like the head** (Orbiters - N4N0 batch 2026-11-30 M, round 8): its
