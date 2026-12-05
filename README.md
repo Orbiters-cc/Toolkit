@@ -1,5 +1,14 @@
 # Orbiters Toolkit
 
+## 0.5.13 — 2026-12-05
+
+- **N4N0's camera marks.** An avatar uploaded with this Toolkit can show four small round marks (a magenta dot in a green
+  ring) on VRChat's handheld camera screen when Orbiters - N4N0 asks for them (`N4N0/Capture/Marks`), so the app finds that
+  screen in your headset's view and puts its camera tools, translations and QR code pages exactly on it. You see the marks
+  only on your own client, only on the camera's screen and its stream: never in photos, never in 3D pictures, never in a view
+  or mirror, and nobody else sees them. Cost: one local parameter (no synced bit), one FX layer of two states; no mesh,
+  material, contact or constraint, so your avatar's performance rank stays the same. PC only.
+
 ## 0.5.12 — 2026-12-03
 
 - **A photoshoot's arrangement is kept in the project** (`photoshoot.json` under `Assets`, found by the avatar's blueprint id, then by its object): pose, light, background, expression, effects, framing, text and the ref sheet's framing, with the person's own poses and backgrounds copied beside it. It is editor-only and never part of an upload.

@@ -188,6 +188,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             kitMaterial.SetFloat(DepthEveryId, 0f);
             kitMaterial.SetFloat("_OrbitersOnlyInCamera", 1f);
             kitMaterial.SetFloat("_OrbitersLocal", 0f);
+            // The camera marks (N4N0Installer.Marks.cs): off until the build's layer turns them on.
+            kitMaterial.SetFloat("_OrbitersMarks", 0f);
             AssetDatabase.CreateAsset(kitMaterial, AssetDatabase.GenerateUniqueAssetPath(folder + "/N4N0 capture kit.mat"));
             var smr = kit.gameObject.AddComponent<SkinnedMeshRenderer>();
             smr.sharedMaterial = kitMaterial;
