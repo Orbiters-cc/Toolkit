@@ -182,9 +182,9 @@ Shader "Hidden/Orbiters/CaptureKit"
             #define RUN_MARK 3u
             // Docs/camera-marks.md (orbiters_contracts::marks): the marks' middles as shares of the picture, their disc and ring
             // as shares of its height, and their colours (linear).
-            static const float2 MARK_CENTRES[4] = { float2(0.31, 0.12), float2(0.69, 0.12), float2(0.69, 0.88), float2(0.31, 0.88) };
-            #define MARK_INNER 0.030
-            #define MARK_RING 0.055
+            static const float2 MARK_CENTRES[4] = { float2(0.30, 0.06), float2(0.70, 0.06), float2(0.70, 0.94), float2(0.30, 0.94) };
+            #define MARK_INNER 0.018
+            #define MARK_RING 0.035
             #define MARK_INNER_LINEAR float3(1.0, 0.0452, 0.8308)
             #define MARK_RING_LINEAR float3(0.0452, 1.0, 0.2623)
 
