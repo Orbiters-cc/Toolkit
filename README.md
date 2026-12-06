@@ -8,6 +8,9 @@
   only on your own client, only on the camera's screen and its stream: never in photos, never in 3D pictures, never in a view
   or mirror, and nobody else sees them. Cost: one local parameter (no synced bit), one FX layer of two states; no mesh,
   material, contact or constraint, so your avatar's performance rank stays the same. PC only.
+- **Fixed: 3D pictures and the marks could be missing after a rebuild.** When an avatar's bones changed since its last
+  upload from the same project, the capture kit was saved over the old one and drew nothing: no 3D pictures from that
+  avatar, and no camera marks. Upload such an avatar again with this Toolkit.
 
 ## 0.5.12 — 2026-12-03
 
