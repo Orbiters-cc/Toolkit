@@ -334,9 +334,26 @@ public class N4N0CaptureTests
         Assert.AreEqual(4f, smr.localBounds.size.x * Mathf.Abs(smr.rootBone.lossyScale.x), 1e-3f, "4 m in the world");
         var constraint = built.Find(N4N0Installer.CaptureRigPath).GetComponent<VRCParentConstraint>();
         Assert.AreSame(smr.bones[0], constraint.Sources[0].SourceTransform, "hanging from the hips");
-        // Built again (another upload): the same files.
+        // Built again (another upload): the same files. The mesh is written anew, its material in place.
+        string meshPath = AssetDatabase.GetAssetPath(mesh);
         var again = N4N0Installer.BuildCaptureKit(built, animator, "Kit test avatar", folder + "/Kits");
-        Assert.AreSame(mesh, again.sharedMesh);
+        Assert.AreEqual(meshPath, AssetDatabase.GetAssetPath(again.sharedMesh));
+        Assert.AreSame(material, again.sharedMaterial);
+        // Over an older build's mesh of another size (the avatar's bones changed since): the whole new mesh in the file, never the
+        // old vertices under the new triangles (2026-12-05: 90 indices over 84 vertices, and Unity drew none of the kit).
+        AssetDatabase.DeleteAsset(meshPath);
+        AssetDatabase.CreateAsset(new Mesh { name = "Capture kit mesh", vertices = new Vector3[6], triangles = new[] { 0, 1, 2, 3, 4, 5 } }, meshPath);
+        AssetDatabase.SaveAssets();
+        N4N0Installer.BuildCaptureKit(built, animator, "Kit test avatar", folder + "/Kits");
+        AssetDatabase.SaveAssets();
+        AssetDatabase.ImportAsset(meshPath, ImportAssetOptions.ForceUpdate);
+        var saved = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+        Assert.AreEqual(3 * (5 + present.Count), saved.vertexCount);
+        Assert.AreEqual(saved.vertexCount, saved.GetSubMesh(0).vertexCount);
+        Assert.Less(saved.triangles.Max(), saved.vertexCount);
+        string text = System.IO.File.ReadAllText(meshPath);
+        var counts = System.Text.RegularExpressions.Regex.Matches(text, @"(?:m_VertexCount|vertexCount): (\d+)");
+        foreach (System.Text.RegularExpressions.Match m in counts) Assert.AreEqual(saved.vertexCount, int.Parse(m.Groups[1].Value), "the file's vertex counts agree");
     }
 
     /// <summary>
