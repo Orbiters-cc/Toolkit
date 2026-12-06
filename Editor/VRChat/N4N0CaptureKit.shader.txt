@@ -9,7 +9,7 @@
 //   64     the capture strip (and depth frames)
 //   65     the band's black reserved area: must come before the band's other triangles
 //   66     the band's pilot rows and header for copy uv0.y (0..2): vertex 0 at the hips' origin, skinned to the hips
-// While _OrbitersMarks is 1 (N4N0/Capture/Marks, and the kit not recording) it draws only the camera marks: four round
+// While _OrbitersMarks is 1 (N4N0/Capture/Marks, and the kit not recording) it draws only the camera marks: five round
 // marks at known places of the handheld camera's frames, which VRChat's camera panel shows on its screen; never in a
 // screenshot's render (_VRChatCameraMode 3), a view or a mirror (Docs/camera-marks.md).
 // Contracts: Docs/capture-strip.md, Docs/depth-frames.md, Docs/skeleton-band.md, Docs/camera-marks.md. Test: Rust~/tests/shaders.rs.
@@ -182,7 +182,7 @@ Shader "Hidden/Orbiters/CaptureKit"
             #define RUN_MARK 3u
             // Docs/camera-marks.md (orbiters_contracts::marks): the marks' middles as shares of the picture, their disc and ring
             // as shares of its height, and their colours (linear).
-            static const float2 MARK_CENTRES[4] = { float2(0.30, 0.06), float2(0.70, 0.06), float2(0.70, 0.94), float2(0.30, 0.94) };
+            static const float2 MARK_CENTRES[5] = { float2(0.30, 0.06), float2(0.70, 0.06), float2(0.70, 0.94), float2(0.30, 0.94), float2(0.05, 0.50) };
             #define MARK_INNER 0.018
             #define MARK_RING 0.035
             #define MARK_INNER_LINEAR float3(1.0, 0.0452, 0.8308)
@@ -223,7 +223,7 @@ Shader "Hidden/Orbiters/CaptureKit"
                 {
                     if (kind != KIT_STRIP || !MarksDraw()) return;
                     uint ring = (uint)max(4.0, round(MARK_RING * (float)height));
-                    [unroll] for (uint m = 0u; m < 4u; m++)
+                    [unroll] for (uint m = 0u; m < 5u; m++)
                     {
                         uint cx = (uint)round(MARK_CENTRES[m].x * (float)width), cy = (uint)round(MARK_CENTRES[m].y * (float)height);
                         EmitRun(stream, RUN_MARK, cx | (cy << 16), cx - ring - 1u, cy - ring - 1u, 2u * ring + 2u, 2u * ring + 2u);
