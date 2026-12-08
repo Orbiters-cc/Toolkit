@@ -9,7 +9,10 @@
 //   64     the capture strip (and depth frames)
 //   65     the band's black reserved area: must come before the band's other triangles
 //   66     the band's pilot rows and header for copy uv0.y (0..2): vertex 0 at the hips' origin, skinned to the hips
-// Contracts: Docs/capture-strip.md, Docs/depth-frames.md, Docs/skeleton-band.md. Test: Rust~/tests/shaders.rs.
+// While _OrbitersMarks is 1 (N4N0/Capture/Marks, and the kit not recording) it draws only the camera marks: five round
+// marks at known places of the handheld camera's frames, which VRChat's camera panel shows on its screen; never in a
+// screenshot's render (_VRChatCameraMode 3), a view or a mirror (Docs/camera-marks.md).
+// Contracts: Docs/capture-strip.md, Docs/depth-frames.md, Docs/skeleton-band.md, Docs/camera-marks.md. Test: Rust~/tests/shaders.rs.
 Shader "Hidden/Orbiters/CaptureKit"
 {
     Properties
@@ -22,6 +25,7 @@ Shader "Hidden/Orbiters/CaptureKit"
         _OrbitersUseTimeOverride ("Use time override", Float) = 0
         _OrbitersTimeOverride ("Time override", Float) = 0
         _OrbitersSource ("Source (0 avatar, 1 simulator, 2 test)", Float) = 0
+        [Toggle] _OrbitersMarks ("Camera marks only (the kit's animator sets it from N4N0/Capture/Marks)", Float) = 0
     }
     SubShader
     {
@@ -37,6 +41,7 @@ Shader "Hidden/Orbiters/CaptureKit"
 
         float _OrbitersOnlyInCamera;
         float _OrbitersLocal;
+        float _OrbitersMarks;
 
         struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
         struct v2g { float3 world : TEXCOORD0; float2 uv : TEXCOORD1; };
@@ -54,6 +59,15 @@ Shader "Hidden/Orbiters/CaptureKit"
         {
             if (_OrbitersLocal < 0.5) return false;
             return !(_OrbitersOnlyInCamera > 0.5 && (_VRChatCameraMode < 0.5 || _VRChatMirrorMode > 0.5));
+        }
+
+        // The camera marks: asked for, the wearer's own, in a frame of the handheld camera (VR 1, desktop 2) that is not a
+        // mirror's: never a screenshot's (3), so they stay out of photos.
+        bool MarksDraw()
+        {
+            if (_OrbitersMarks < 0.5 || _OrbitersLocal < 0.5 || _VRChatMirrorMode > 0.5) return false;
+            float mode = round(_VRChatCameraMode);
+            return mode == 1.0 || mode == 2.0;
         }
 
         // The depth probe's planes (OrbitersCapture.cginc): only from the strip's triangle, on depth frames.
@@ -78,7 +92,7 @@ Shader "Hidden/Orbiters/CaptureKit"
 
         bool ProbeDraws(v2g v[3])
         {
-            return KitDraws() && (uint)round(v[0].uv.x) == KIT_STRIP && OrbitersKitDepthFrame();
+            return _OrbitersMarks < 0.5 && KitDraws() && (uint)round(v[0].uv.x) == KIT_STRIP && OrbitersKitDepthFrame();
         }
         ENDCG
 
@@ -165,6 +179,14 @@ Shader "Hidden/Orbiters/CaptureKit"
             #define RUN_CELLS 0u
             #define RUN_STRIP 1u
             #define RUN_DEPTH 2u
+            #define RUN_MARK 3u
+            // Docs/camera-marks.md (orbiters_contracts::marks): the marks' middles as shares of the picture, their disc and ring
+            // as shares of its height, and their colours (linear).
+            static const float2 MARK_CENTRES[5] = { float2(0.30, 0.06), float2(0.70, 0.06), float2(0.70, 0.94), float2(0.30, 0.94), float2(0.05, 0.50) };
+            #define MARK_INNER 0.018
+            #define MARK_RING 0.035
+            #define MARK_INNER_LINEAR float3(1.0, 0.0452, 0.8308)
+            #define MARK_RING_LINEAR float3(0.0452, 1.0, 0.2623)
 
             float4 _OrbitersBoneMask;
             float _OrbitersAvatarId;
@@ -194,10 +216,22 @@ Shader "Hidden/Orbiters/CaptureKit"
             [maxvertexcount(104)]
             void geom(triangle v2g v[3], inout TriangleStream<g2f> stream)
             {
-                // A remote copy of the avatar: nothing, in any render; nor in views and mirrors.
-                if (!KitDraws()) return;
                 uint width = (uint)_ScreenParams.x, height = (uint)_ScreenParams.y;
                 uint kind = (uint)round(v[0].uv.x);
+                // The camera marks alone, from the strip's triangle: nothing else of the kit while they are asked for.
+                if (_OrbitersMarks > 0.5)
+                {
+                    if (kind != KIT_STRIP || !MarksDraw()) return;
+                    uint ring = (uint)max(4.0, round(MARK_RING * (float)height));
+                    [unroll] for (uint m = 0u; m < 5u; m++)
+                    {
+                        uint cx = (uint)round(MARK_CENTRES[m].x * (float)width), cy = (uint)round(MARK_CENTRES[m].y * (float)height);
+                        EmitRun(stream, RUN_MARK, cx | (cy << 16), cx - ring - 1u, cy - ring - 1u, 2u * ring + 2u, 2u * ring + 2u);
+                    }
+                    return;
+                }
+                // A remote copy of the avatar: nothing, in any render; nor in views and mirrors.
+                if (!KitDraws()) return;
                 bool depthFrame = OrbitersKitDepthFrame();
                 if (kind == KIT_STRIP)
                 {
@@ -251,6 +285,14 @@ Shader "Hidden/Orbiters/CaptureKit"
             {
                 uint width = (uint)_ScreenParams.x, height = (uint)_ScreenParams.y;
                 uint2 p = OrbitersTopDownPixel(i.pos);
+                if (i.run.x == RUN_MARK)
+                {
+                    float2 middle = float2((float)(i.run.y & 0xFFFFu), (float)(i.run.y >> 16));
+                    float d = distance(float2(p) + 0.5, middle);
+                    if (d <= max(2.0, round(MARK_INNER * (float)height))) return float4(MARK_INNER_LINEAR, 1.0);
+                    if (d <= max(4.0, round(MARK_RING * (float)height))) return float4(MARK_RING_LINEAR, 1.0);
+                    discard;
+                }
                 if (i.run.x == RUN_CELLS)
                     return float4(OrbitersLevelLinear(OrbitersRunLevel(p.x, i.run.z, max(3u, height / 720u), i.run.y)).xxx, 1.0);
                 bool depthFrame = i.run.x == RUN_DEPTH;

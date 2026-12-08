@@ -188,6 +188,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             kitMaterial.SetFloat(DepthEveryId, 0f);
             kitMaterial.SetFloat("_OrbitersOnlyInCamera", 1f);
             kitMaterial.SetFloat("_OrbitersLocal", 0f);
+            // The camera marks (N4N0Installer.Marks.cs): off until the build's layer turns them on.
+            kitMaterial.SetFloat("_OrbitersMarks", 0f);
             AssetDatabase.CreateAsset(kitMaterial, AssetDatabase.GenerateUniqueAssetPath(folder + "/N4N0 capture kit.mat"));
             var smr = kit.gameObject.AddComponent<SkinnedMeshRenderer>();
             smr.sharedMaterial = kitMaterial;
@@ -482,10 +484,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
             AssetDatabase.CreateFolder(folder.Substring(0, slash), folder.Substring(slash + 1));
         }
 
-        // A kit made again keeps its files: new contents, same file (a build's references stay good).
+        // A kit made again keeps its files: new contents, same file (a build's references stay good). Not a mesh: copied onto an
+        // existing mesh asset, a mesh of another size kept the old vertices under the new triangles (2026-12-05: 90 indices over 84
+        // vertices once the avatar's bones changed, and Unity then drew none of the kit, no strip and no camera marks), so a mesh
+        // is written as a new file each time. Only this build's renderer uses it, and the build sets it.
         private static T SaveInPlace<T>(T asset, string path) where T : Object
         {
             asset.name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (asset is Mesh && AssetDatabase.LoadAssetAtPath<Object>(path) != null) AssetDatabase.DeleteAsset(path);
             var existing = AssetDatabase.LoadAssetAtPath<T>(path);
             if (existing == null)
             {
