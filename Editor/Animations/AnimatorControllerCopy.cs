@@ -26,20 +26,30 @@ namespace Orbiters.Toolkit.Editor.Animations
 
         /// <summary>
         /// Copies <paramref name="source"/>. Each clip is copied with <paramref name="copyClip"/> (by default a plain copy),
-        /// which may also change the copy, e.g. rewrite its paths.
+        /// which may also change the copy, e.g. rewrite its paths. When it throws, everything made so far is destroyed
+        /// (its clips included) before the exception goes on.
         /// </summary>
         public static AnimatorControllerCopy Of(AnimatorController source, Func<AnimationClip, AnimationClip> copyClip = null)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             var copy = new AnimatorControllerCopy(copyClip);
-            var controller = copy.Make(new AnimatorController { name = source.name });
-            controller.parameters = source.parameters;
-            var layers = source.layers;
-            foreach (var layer in layers) if (layer.stateMachine != null) layer.stateMachine = copy.Machine(layer.stateMachine);
-            foreach (var layer in source.layers) if (layer.stateMachine != null) copy.Transitions(layer.stateMachine);
-            controller.layers = layers;
-            copy.Controller = controller;
-            return copy;
+            try
+            {
+                var controller = copy.Make(new AnimatorController { name = source.name });
+                controller.parameters = source.parameters;
+                var layers = source.layers;
+                foreach (var layer in layers) if (layer.stateMachine != null) layer.stateMachine = copy.Machine(layer.stateMachine);
+                foreach (var layer in source.layers) if (layer.stateMachine != null) copy.Transitions(layer.stateMachine);
+                controller.layers = layers;
+                copy.Controller = controller;
+                return copy;
+            }
+            catch
+            {
+                // A copy stopped part way (a clip that could not be copied) leaves nothing it made alive.
+                copy.Destroy();
+                throw;
+            }
         }
 
         /// <summary>
@@ -112,8 +122,10 @@ namespace Orbiters.Toolkit.Editor.Animations
                 cycleOffset = source.cycleOffset, cycleOffsetParameter = source.cycleOffsetParameter, cycleOffsetParameterActive = source.cycleOffsetParameterActive,
                 mirror = source.mirror, mirrorParameter = source.mirrorParameter, mirrorParameterActive = source.mirrorParameterActive,
                 timeParameter = source.timeParameter, timeParameterActive = source.timeParameterActive, iKOnFeet = source.iKOnFeet,
-                writeDefaultValues = source.writeDefaultValues, motion = CopyMotion(source.motion),
+                writeDefaultValues = source.writeDefaultValues,
             });
+            // After the state is kept: a motion that cannot be copied leaves nothing behind.
+            state.motion = CopyMotion(source.motion);
             states[source] = state;
             state.behaviours = Behaviours(source.behaviours);
             return state;

@@ -1,5 +1,10 @@
 # Orbiters Toolkit
 
+## 0.5.13 — 2026-12-08
+
+- **Recomputed mesh bounds keep a 2 mm margin whatever the scale of the object they are measured in** (an armature at scale 100 used to get a margin 100 times too wide). At scale 1 the result is the same as before.
+- **A controller copy that fails part way leaves nothing behind**: the states, trees and clips it had already made are destroyed.
+
 ## 0.5.12 — 2026-12-03
 
 - **A photoshoot's arrangement is kept in the project** (`photoshoot.json` under `Assets`, found by the avatar's blueprint id, then by its object): pose, light, background, expression, effects, framing, text and the ref sheet's framing, with the person's own poses and backgrounds copied beside it. It is editor-only and never part of an upload.
