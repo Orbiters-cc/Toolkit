@@ -1,0 +1,496 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Newtonsoft.Json;
+using Orbiters.Toolkit.Editor.LiveLink;
+using UnityEngine;
+
+namespace Orbiters.Toolkit.Editor.Photoshoot
+{
+    /// <summary>
+    /// Wire protocol between Orbiters - N4N0 and Unity's photoshoot worker (batch-mode or attached interactive editor),
+    /// carried over <see cref="LiveLinkServer"/> on loopback with a per-session token and HMAC proof handshake.
+    /// </summary>
+    internal static class PhotoshootRemoteProtocol
+    {
+        /// <summary>ASCII "OPS1" little-endian.</summary>
+        internal const uint Magic = 0x3153504Fu;
+        internal const byte Version = 1;
+        internal const int MaxPayloadBytes = 32 * 1024 * 1024;
+
+        internal enum FrameType : byte
+        {
+            // Client -> Unity
+            Hello = 1,
+            OpenAvatar = 2,
+            Render = 3,
+            ApplyPreset = 4,
+            BeginTurn = 5,
+            ResetFraming = 6,
+            AddPose = 7,
+            RemovePose = 8,
+            AddBackground = 9,
+            RemoveBackground = 10,
+            Capture = 11,
+            KeepArrangement = 12,
+            Ping = 13,
+            Bye = 14,
+
+            // Unity -> Client
+            Welcome = 101,
+            Catalog = 102,
+            Frame = 103,
+            Swatch = 104,
+            Captured = 105,
+            StateUpdated = 106,
+            Error = 107,
+            Pong = 108,
+        }
+
+        internal static readonly LiveLinkFormat Format = new LiveLinkFormat(
+            Magic,
+            Version,
+            MaxPayloadBytes,
+            type => Enum.IsDefined(typeof(FrameType), type));
+
+        /// <summary>Binary payload: u32_le JSON byte length + UTF-8 JSON + raw image bytes.</summary>
+        internal static byte[] EncodeBinary(object meta, byte[] imageBytes)
+        {
+            byte[] metaBytes = LiveLinkJson.Encode(meta);
+            imageBytes ??= Array.Empty<byte>();
+            var data = new byte[4 + metaBytes.Length + imageBytes.Length];
+            BitConverter.GetBytes(metaBytes.Length).CopyTo(data, 0);
+            metaBytes.CopyTo(data, 4);
+            imageBytes.CopyTo(data, 4 + metaBytes.Length);
+            return data;
+        }
+
+        internal static bool DecodeInbound(LiveLinkFrame frame)
+        {
+            try
+            {
+                switch ((FrameType)frame.Type)
+                {
+                    case FrameType.Hello: frame.Decoded = LiveLinkJson.Decode<HelloPayload>(frame.Payload) ?? new HelloPayload(); break;
+                    case FrameType.OpenAvatar: frame.Decoded = LiveLinkJson.Decode<OpenAvatarPayload>(frame.Payload); break;
+                    case FrameType.Render: frame.Decoded = LiveLinkJson.Decode<RenderPayload>(frame.Payload); break;
+                    case FrameType.ApplyPreset: frame.Decoded = LiveLinkJson.Decode<ApplyPresetPayload>(frame.Payload); break;
+                    case FrameType.BeginTurn: frame.Decoded = LiveLinkJson.Decode<SeqPayload>(frame.Payload) ?? new SeqPayload(); break;
+                    case FrameType.ResetFraming: frame.Decoded = LiveLinkJson.Decode<ResetFramingPayload>(frame.Payload) ?? new ResetFramingPayload(); break;
+                    case FrameType.AddPose: frame.Decoded = LiveLinkJson.Decode<PathPayload>(frame.Payload); break;
+                    case FrameType.RemovePose: frame.Decoded = LiveLinkJson.Decode<AssetPathPayload>(frame.Payload); break;
+                    case FrameType.AddBackground: frame.Decoded = LiveLinkJson.Decode<PathPayload>(frame.Payload); break;
+                    case FrameType.RemoveBackground: frame.Decoded = LiveLinkJson.Decode<AssetPathPayload>(frame.Payload); break;
+                    case FrameType.Capture: frame.Decoded = LiveLinkJson.Decode<CapturePayload>(frame.Payload); break;
+                    case FrameType.KeepArrangement: frame.Decoded = LiveLinkJson.Decode<KeepArrangementPayload>(frame.Payload); break;
+                    case FrameType.Ping: frame.Decoded = new SeqPayload(); break;
+                    case FrameType.Bye: frame.Decoded = frame.Payload.Length > 0 ? (LiveLinkJson.Decode<ByePayload>(frame.Payload) ?? new ByePayload()) : new ByePayload(); break;
+                    default: return false;
+                }
+                return frame.Decoded != null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // ---- Endpoint & Attach request files --------------------------------------------------------------------
+
+        internal sealed class EndpointInfo
+        {
+            public int protocol = Version;
+            public int pid;
+            public int port;
+            public string token = "";
+            public string mode = "batch";
+            public string sessionId = "";
+            public string projectPath = "";
+            public string unityVersion = "";
+        }
+
+        internal sealed class AttachRequest
+        {
+            public string sessionId = "";
+            public string endpointFile = "";
+            public string createdUtc = "";
+        }
+
+        // ---- Inbound payloads -----------------------------------------------------------------------------------
+
+        internal sealed class HelloPayload
+        {
+            public string client = "";
+            public int protocol = Version;
+        }
+
+        internal sealed class OpenAvatarPayload
+        {
+            public string blueprintId = "";
+            public string scene = "";
+            public string path = "";
+            public string name = "";
+        }
+
+        internal sealed class RenderPayload
+        {
+            public ulong seq;
+            public int width = 512;
+            public int height = 384;
+            public bool interactive;
+            public bool refit;
+            public bool forceBlendshapes;
+            public StateDto state;
+        }
+
+        internal sealed class ApplyPresetPayload
+        {
+            public ulong seq;
+            public string preset = "";
+            public int width = 512;
+            public int height = 384;
+        }
+
+        internal sealed class SeqPayload
+        {
+            public ulong seq;
+        }
+
+        internal sealed class ResetFramingPayload
+        {
+            public ulong seq;
+            public int width = 512;
+            public int height = 384;
+        }
+
+        internal sealed class PathPayload
+        {
+            public string path = "";
+        }
+
+        internal sealed class AssetPathPayload
+        {
+            public string assetPath = "";
+        }
+
+        internal sealed class CapturePayload
+        {
+            public ulong seq;
+            public string kind = "thumbnail";
+            public bool saveToProject = true;
+            public bool keepArrangement = true;
+            public StateDto state;
+        }
+
+        internal sealed class KeepArrangementPayload
+        {
+            public ulong seq;
+            public StateDto state;
+        }
+
+        internal sealed class ByePayload
+        {
+            public bool shutdown;
+        }
+
+        // ---- Outbound payloads ----------------------------------------------------------------------------------
+
+        internal sealed class WelcomePayload
+        {
+            public int protocol = Version;
+            public string mode = "batch";
+            public string unityVersion = "";
+            public string projectPath = "";
+        }
+
+        internal sealed class PoseItemDto
+        {
+            public string displayName = "";
+            public string assetPath = "";
+            public bool custom;
+        }
+
+        internal sealed class LightItemDto
+        {
+            public string displayName = "";
+        }
+
+        internal sealed class BackgroundItemDto
+        {
+            public string displayName = "";
+            public string assetPath = "";
+            public bool solidColor;
+            public bool custom;
+        }
+
+        internal sealed class BlendshapeItemDto
+        {
+            public string name = "";
+            public int rendererCount;
+        }
+
+        internal sealed class FontItemDto
+        {
+            public string assetPath = "";
+            public string familyName = "";
+        }
+
+        internal sealed class CatalogPayload
+        {
+            public string avatarName = "";
+            public string blueprintId = "";
+            public bool hasAnimator;
+            public string missingArrangement;
+            public StateDto initialState;
+            public StateDto openedState;
+            public List<PoseItemDto> poses = new List<PoseItemDto>();
+            public List<LightItemDto> lights = new List<LightItemDto>();
+            public List<BackgroundItemDto> backgrounds = new List<BackgroundItemDto>();
+            public List<BlendshapeItemDto> blendshapes = new List<BlendshapeItemDto>();
+            public List<FontItemDto> fonts = new List<FontItemDto>();
+        }
+
+        internal sealed class FrameMetaPayload
+        {
+            public ulong seq;
+            public int width;
+            public int height;
+            public string format = "png";
+            public bool refSheet;
+            public StateDto state;
+            public float[] placementPerFrame;
+            public float refSheetLiftPerView;
+            public float[] textBounds;
+            public List<float[]> shotColors = new List<float[]>();
+            public bool unsettled;
+        }
+
+        internal sealed class SwatchMetaPayload
+        {
+            public string kind = "";
+            public int index;
+            public string key = "";
+        }
+
+        internal sealed class CapturedMetaPayload
+        {
+            public ulong seq;
+            public string kind = "thumbnail";
+            public int width;
+            public int height;
+            public string localPath;
+            public bool arrangementSaved;
+            public string warning;
+        }
+
+        internal sealed class StateUpdatedPayload
+        {
+            public ulong seq;
+            public StateDto state;
+            public float[] placementPerFrame;
+        }
+
+        internal sealed class ErrorPayload
+        {
+            public ulong seq;
+            public string code = "error";
+            public string message = "";
+        }
+
+        // ---- Shared photoshoot state DTO ------------------------------------------------------------------------
+
+        internal sealed class EffectValueDto
+        {
+            public bool on;
+            public float amount = PhotoshootEffectSettings.DefaultAmount;
+        }
+
+        internal sealed class EffectsDto
+        {
+            public EffectValueDto bloom = new EffectValueDto();
+            public EffectValueDto halftone = new EffectValueDto();
+            public EffectValueDto ambientOcclusion = new EffectValueDto();
+            public EffectValueDto depthOfField = new EffectValueDto();
+            public EffectValueDto chromaticAberration = new EffectValueDto();
+            public EffectValueDto grain = new EffectValueDto();
+            public EffectValueDto lensDistortion = new EffectValueDto();
+            public EffectValueDto vignette = new EffectValueDto();
+            public int comicColors = PhotoshootEffectSettings.DefaultComicColors;
+            public bool comicDots;
+            public float comicDotSize = PhotoshootEffectSettings.DefaultComicDotSize;
+
+            internal static EffectsDto From(PhotoshootEffectSettings s) => new EffectsDto
+            {
+                bloom = new EffectValueDto { on = s.IsOn(PhotoshootEffect.Bloom), amount = s.Amount(PhotoshootEffect.Bloom) },
+                halftone = new EffectValueDto { on = s.IsOn(PhotoshootEffect.Halftone), amount = s.Amount(PhotoshootEffect.Halftone) },
+                ambientOcclusion = new EffectValueDto { on = s.IsOn(PhotoshootEffect.AmbientOcclusion), amount = s.Amount(PhotoshootEffect.AmbientOcclusion) },
+                depthOfField = new EffectValueDto { on = s.IsOn(PhotoshootEffect.DepthOfField), amount = s.Amount(PhotoshootEffect.DepthOfField) },
+                chromaticAberration = new EffectValueDto { on = s.IsOn(PhotoshootEffect.ChromaticAberration), amount = s.Amount(PhotoshootEffect.ChromaticAberration) },
+                grain = new EffectValueDto { on = s.IsOn(PhotoshootEffect.Grain), amount = s.Amount(PhotoshootEffect.Grain) },
+                lensDistortion = new EffectValueDto { on = s.IsOn(PhotoshootEffect.LensDistortion), amount = s.Amount(PhotoshootEffect.LensDistortion) },
+                vignette = new EffectValueDto { on = s.IsOn(PhotoshootEffect.Vignette), amount = s.Amount(PhotoshootEffect.Vignette) },
+                comicColors = s.ComicColors,
+                comicDots = s.ComicDots,
+                comicDotSize = s.ComicDotSize,
+            };
+
+            internal void ApplyTo(PhotoshootEffectSettings s)
+            {
+                ApplyOne(s, PhotoshootEffect.Bloom, bloom);
+                ApplyOne(s, PhotoshootEffect.Halftone, halftone);
+                ApplyOne(s, PhotoshootEffect.AmbientOcclusion, ambientOcclusion);
+                ApplyOne(s, PhotoshootEffect.DepthOfField, depthOfField);
+                ApplyOne(s, PhotoshootEffect.ChromaticAberration, chromaticAberration);
+                ApplyOne(s, PhotoshootEffect.Grain, grain);
+                ApplyOne(s, PhotoshootEffect.LensDistortion, lensDistortion);
+                ApplyOne(s, PhotoshootEffect.Vignette, vignette);
+                s.ComicColors = comicColors;
+                s.ComicDots = comicDots;
+                s.ComicDotSize = comicDotSize;
+            }
+
+            private static void ApplyOne(PhotoshootEffectSettings s, PhotoshootEffect e, EffectValueDto v)
+            {
+                if (v == null) return;
+                s.SetOn(e, v.on);
+                s.SetAmount(e, v.amount);
+            }
+        }
+
+        internal sealed class TextDto
+        {
+            public string value = "";
+            public string font = "";
+            public float[] center = { 0.5f, 0.8f };
+            public float size = 0.13f;
+            public float[] color = { 1f, 1f, 1f, 1f };
+            public string style = nameof(PhotoshootTextStyle.Outline);
+
+            internal static TextDto From(PhotoshootText t)
+            {
+                t ??= new PhotoshootText();
+                return new TextDto
+                {
+                    value = t.value ?? "",
+                    font = t.font ?? "",
+                    center = new[] { t.center.x, t.center.y },
+                    size = t.size,
+                    color = ColorToArray(t.color),
+                    style = t.style.ToString(),
+                };
+            }
+
+            internal PhotoshootText ToText()
+            {
+                var t = new PhotoshootText
+                {
+                    value = value ?? "",
+                    font = font ?? "",
+                    center = center != null && center.Length >= 2 ? new Vector2(Mathf.Clamp01(center[0]), Mathf.Clamp01(center[1])) : new Vector2(0.5f, 0.8f),
+                    size = Mathf.Clamp(size, PhotoshootText.MinSize, PhotoshootText.MaxSize),
+                    color = ArrayToColor(color, Color.white),
+                    style = Enum.TryParse(style, true, out PhotoshootTextStyle parsed) ? parsed : PhotoshootTextStyle.Outline,
+                };
+                return t;
+            }
+        }
+
+        internal sealed class StateDto
+        {
+            public int bodyPoseIndex;
+            public int backgroundIndex;
+            public float[] backgroundColor = ColorToArray(PhotoshootService.DefaultBackgroundColor);
+            public int lightPresetIndex;
+            public float ambientIntensity = 1f;
+            public string framingPreset;
+            public float zoom = PhotoshootState.DefaultZoom;
+            public float[] placement = { 0f, 0f };
+            public float rotationDegrees;
+            public float tiltDegrees;
+            public string pivot = nameof(PhotoshootService.TurnPivot.Hips);
+            public bool lookAtCamera;
+            public float lookWithEyes = 0.5f;
+            public List<string> selectedFaceBlendshapes = new List<string>();
+            public EffectsDto effects = new EffectsDto();
+            public TextDto text = new TextDto();
+            public bool refSheetOpen;
+            public float[] refSheetBackground = ColorToArray(PhotoshootRefSheet.DefaultBackground);
+            public bool refSheetSideFacesRight;
+            public float refSheetZoom = 1f;
+            public float refSheetLift;
+
+            internal static StateDto From(PhotoshootState s) => new StateDto
+            {
+                bodyPoseIndex = s.BodyPoseIndex,
+                backgroundIndex = s.BackgroundIndex,
+                backgroundColor = ColorToArray(s.BackgroundColor),
+                lightPresetIndex = s.LightPresetIndex,
+                ambientIntensity = s.AmbientIntensity,
+                framingPreset = s.FramingPreset.HasValue ? s.FramingPreset.Value.ToString() : null,
+                zoom = s.Zoom,
+                placement = new[] { s.Placement.x, s.Placement.y },
+                rotationDegrees = s.RotationDegrees,
+                tiltDegrees = s.TiltDegrees,
+                pivot = s.Pivot.ToString(),
+                lookAtCamera = s.LookAtCamera,
+                lookWithEyes = s.LookWithEyes,
+                selectedFaceBlendshapes = new List<string>(s.SelectedFaceBlendshapes),
+                effects = EffectsDto.From(s.Effects),
+                text = TextDto.From(s.Text),
+                refSheetOpen = s.RefSheetOpen,
+                refSheetBackground = ColorToArray(s.RefSheetBackground),
+                refSheetSideFacesRight = s.RefSheetSideFacesRight,
+                refSheetZoom = s.RefSheetZoom,
+                refSheetLift = s.RefSheetLift,
+            };
+
+            internal void ApplyTo(PhotoshootState s, GameObject avatarRoot)
+            {
+                s.EnsureCatalog(avatarRoot);
+                s.BodyPoseIndex = s.Catalog.bodyPoses.Count > 0 ? Mathf.Clamp(bodyPoseIndex, 0, s.Catalog.bodyPoses.Count - 1) : 0;
+                s.BackgroundIndex = s.Catalog.backgrounds.Count > 0 ? Mathf.Clamp(backgroundIndex, 0, s.Catalog.backgrounds.Count - 1) : 0;
+                s.BackgroundColor = ArrayToColor(backgroundColor, PhotoshootService.DefaultBackgroundColor);
+                s.LightPresetIndex = s.Catalog.lightPresets.Count > 0 ? Mathf.Clamp(lightPresetIndex, 0, s.Catalog.lightPresets.Count - 1) : 0;
+                s.AmbientIntensity = ambientIntensity;
+                s.FramingPreset = !string.IsNullOrEmpty(framingPreset) && Enum.TryParse(framingPreset, true, out PhotoshootService.FramingPreset preset)
+                    ? preset : (PhotoshootService.FramingPreset?)null;
+                s.Zoom = Mathf.Clamp(zoom, PhotoshootState.MinZoom, PhotoshootState.MaxZoom);
+                if (placement != null && placement.Length >= 2)
+                {
+                    s.Placement = new Vector2(
+                        Mathf.Clamp(placement[0], -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement),
+                        Mathf.Clamp(placement[1], -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement));
+                }
+                s.RotationDegrees = rotationDegrees;
+                s.TiltDegrees = tiltDegrees;
+                if (!string.IsNullOrEmpty(pivot) && Enum.TryParse(pivot, true, out PhotoshootService.TurnPivot parsedPivot))
+                {
+                    s.Pivot = parsedPivot;
+                }
+                s.LookAtCamera = lookAtCamera;
+                s.LookWithEyes = Mathf.Clamp01(lookWithEyes);
+                s.SelectedFaceBlendshapes.Clear();
+                if (selectedFaceBlendshapes != null)
+                {
+                    foreach (string name in selectedFaceBlendshapes)
+                    {
+                        if (!string.IsNullOrWhiteSpace(name)) s.SelectedFaceBlendshapes.Add(name);
+                    }
+                }
+                effects?.ApplyTo(s.Effects);
+                s.Text = text != null ? text.ToText() : new PhotoshootText();
+                s.RefSheetOpen = refSheetOpen;
+                s.RefSheetBackground = ArrayToColor(refSheetBackground, PhotoshootRefSheet.DefaultBackground);
+                s.RefSheetSideFacesRight = refSheetSideFacesRight;
+                s.RefSheetZoom = refSheetZoom;
+                s.RefSheetLift = refSheetLift;
+                s.EnsureCatalog(avatarRoot);
+            }
+        }
+
+        internal static float[] ColorToArray(Color c) => new[] { c.r, c.g, c.b, c.a };
+
+        internal static Color ArrayToColor(float[] a, Color fallback) =>
+            a != null && a.Length >= 3 ? new Color(Mathf.Clamp01(a[0]), Mathf.Clamp01(a[1]), Mathf.Clamp01(a[2]), a.Length >= 4 ? Mathf.Clamp01(a[3]) : 1f) : fallback;
+    }
+}
