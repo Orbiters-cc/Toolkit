@@ -159,6 +159,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public bool cached;
             public double milliseconds;
             public string error;
+            /// <summary>The names of the assets in the build (an SDK build is told apart by its avatar's id in one).</summary>
+            public List<string> assets = new List<string>();
         }
 
         internal sealed class ReloadLibraryPayload
