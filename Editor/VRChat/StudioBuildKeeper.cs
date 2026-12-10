@@ -25,12 +25,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
             try
             {
                 var avatar = build.Avatar;
+                string objectId = StudioBuildCopies.ObjectId(avatar);
+                if (string.IsNullOrEmpty(build.BlueprintId) && string.IsNullOrEmpty(objectId))
+                {
+                    // Every such build would share one copy: the studio would show one avatar for another.
+                    Debug.Log("[Orbiters] The studio did not keep this build: the avatar it was made from is not known.");
+                    return;
+                }
                 StudioBuildCopies.Keep(Path.GetDirectoryName(Application.dataPath), new StudioBuildCopies.Build
                 {
                     BundlePath = build.BundlePath,
                     AvatarName = build.AvatarName,
                     BlueprintId = build.BlueprintId,
-                    ObjectId = StudioBuildCopies.ObjectId(avatar),
+                    ObjectId = objectId,
                     Scene = avatar != null ? avatar.scene.path : "",
                     HierarchyPath = avatar != null ? StudioBuildCopies.HierarchyPath(avatar.transform) : "",
                     Platform = build.Platform,
