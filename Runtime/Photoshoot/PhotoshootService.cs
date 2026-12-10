@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -181,7 +179,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             if (source == null) return null;
             if (sharedBannerEffectMaterial == null)
             {
-                Shader shader = Shader.Find(BannerEffectShaderName) ?? AssetDatabase.LoadAssetAtPath<Shader>(BannerEffectShaderPath);
+                Shader shader = PhotoshootAssets.Shader(BannerEffectShaderName, BannerEffectShaderPath);
                 if (shader == null) return null;
                 sharedBannerEffectMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             }
@@ -206,6 +204,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 RenderTexture.ReleaseTemporary(output);
             }
         }
+
+        /// <summary>A shot's name as the panel shows it.</summary>
+        internal static string ShotDisplayName(ShotKind shotKind) => shotKind == ShotKind.Banner ? "Banner" : "Thumbnail";
 
         public static Catalog BuildCatalog(GameObject avatarRoot)
         {
@@ -262,15 +263,14 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 if (clip != null) options.Add(new BodyPoseOption { displayName = Path.GetFileNameWithoutExtension(path), assetPath = path, clip = clip, custom = true });
             }
 
-            if (!AssetDatabase.IsValidFolder(BodyPoseFolder))
+            if (!PhotoshootAssets.IsValidFolder(BodyPoseFolder))
             {
                 return options;
             }
 
-            foreach (string guid in AssetDatabase.FindAssets("t:AnimationClip", new[] { BodyPoseFolder }))
+            foreach (string path in PhotoshootAssets.Find("AnimationClip", BodyPoseFolder))
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+                var clip = PhotoshootAssets.Load<AnimationClip>(path);
                 if (clip == null)
                 {
                     continue;
@@ -278,7 +278,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
                 options.Add(new BodyPoseOption
                 {
-                    displayName = ObjectNames.NicifyVariableName(Path.GetFileNameWithoutExtension(path).Replace("_pose", "")),
+                    displayName = PhotoshootAssets.Nicify(Path.GetFileNameWithoutExtension(path).Replace("_pose", "")),
                     assetPath = path,
                     clip = clip
                 });
@@ -304,15 +304,14 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 if (texture != null) options.Add(new BackgroundOption { displayName = Path.GetFileNameWithoutExtension(path), assetPath = path, texture = texture, custom = true });
             }
 
-            if (!AssetDatabase.IsValidFolder(BackgroundFolder))
+            if (!PhotoshootAssets.IsValidFolder(BackgroundFolder))
             {
                 return options;
             }
 
-            foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { BackgroundFolder }))
+            foreach (string path in PhotoshootAssets.Find("Texture2D", BackgroundFolder))
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                var texture = PhotoshootAssets.Load<Texture2D>(path);
                 if (texture == null)
                 {
                     continue;
@@ -320,7 +319,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
                 options.Add(new BackgroundOption
                 {
-                    displayName = ObjectNames.NicifyVariableName(Path.GetFileNameWithoutExtension(path)),
+                    displayName = PhotoshootAssets.Nicify(Path.GetFileNameWithoutExtension(path)),
                     assetPath = path,
                     texture = texture
                 });

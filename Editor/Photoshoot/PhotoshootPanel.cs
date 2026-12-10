@@ -129,7 +129,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             if (state.RefSheetOpen && CanGenerate()) RenderRefSheet(state.RefSheetPreview == null);
         }
 
-        internal static string DisplayName(PhotoshootService.ShotKind shotKind) => shotKind == PhotoshootService.ShotKind.Banner ? "Banner" : "Thumbnail";
+        internal static string DisplayName(PhotoshootService.ShotKind shotKind) => PhotoshootService.ShotDisplayName(shotKind);
 
         /// <summary>The ref sheet is shown instead of the shots.</summary>
         public bool RefSheetOpen => state.RefSheetOpen;

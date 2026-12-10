@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
@@ -281,7 +280,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static Material Material()
         {
             if (material != null) return material;
-            var shader = Shader.Find(ShaderName) ?? AssetDatabase.LoadAssetAtPath<Shader>(ShaderPath);
+            var shader = PhotoshootAssets.Shader(ShaderName, ShaderPath);
             if (shader == null) return null;
             material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             return material;
@@ -289,7 +288,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
         private static bool DepthShader()
         {
-            if (depthShader == null) depthShader = Shader.Find(DepthShaderName) ?? AssetDatabase.LoadAssetAtPath<Shader>(DepthShaderPath);
+            if (depthShader == null) depthShader = PhotoshootAssets.Shader(DepthShaderName, DepthShaderPath);
             return depthShader != null;
         }
     }

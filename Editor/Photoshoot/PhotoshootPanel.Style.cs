@@ -338,15 +338,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private void BrowsePose()
         {
             string file = EditorUtility.OpenFilePanelWithFilters("Add a pose", Application.dataPath, new[] { "Animations", "anim,fbx" });
-            if (!string.IsNullOrEmpty(file)) AddPoses(new[] { file }.SelectMany(PhotoshootPoses.ClipsIn));
+            if (!string.IsNullOrEmpty(file)) AddPoses(new[] { file }.SelectMany(PhotoshootPoseImport.ClipsIn));
         }
 
         // Read while adding, so a file that can't give a pose (outside the project, no animation) is reported.
-        private void AddPoses(IEnumerable<AnimationClip> clips) => AddOwn(clips, PhotoshootPoses.Add, "pose", state.ReloadPoses);
+        private void AddPoses(IEnumerable<AnimationClip> clips) => AddOwn(clips, PhotoshootPoseImport.Add, "pose", state.ReloadPoses);
 
         private static bool PosesDragged() =>
             (DragAndDrop.objectReferences ?? new UnityEngine.Object[0]).OfType<AnimationClip>().Any() ||
-            (DragAndDrop.paths ?? new string[0]).Any(PhotoshootPoses.IsAnimationFile);
+            (DragAndDrop.paths ?? new string[0]).Any(PhotoshootPoseImport.IsAnimationFile);
 
         // A clip dragged from the Project window (one of a model's) is that clip; other animation and model files bring
         // every clip in them.
@@ -354,8 +354,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             var clips = (DragAndDrop.objectReferences ?? new UnityEngine.Object[0]).OfType<AnimationClip>().ToList();
             var clipFiles = new HashSet<string>(clips.Select(AssetDatabase.GetAssetPath), StringComparer.OrdinalIgnoreCase);
-            var files = (DragAndDrop.paths ?? new string[0]).Where(file => PhotoshootPoses.IsAnimationFile(file) && !clipFiles.Contains(file)).ToList();
-            return clips.Concat(files.SelectMany(PhotoshootPoses.ClipsIn));
+            var files = (DragAndDrop.paths ?? new string[0]).Where(file => PhotoshootPoseImport.IsAnimationFile(file) && !clipFiles.Contains(file)).ToList();
+            return clips.Concat(files.SelectMany(PhotoshootPoseImport.ClipsIn));
         }
 
         private int SelectedIndex(int tab) => tab == PoseTab ? state.BodyPoseIndex : tab == LightTab ? state.LightPresetIndex : state.BackgroundIndex;

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
@@ -54,7 +53,11 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         public const float MaxAmbientIntensity = 3f;
         private const string FramingOpenPref = "Orbiters.Photoshoot.FramingOpen";
         /// <summary>The framing card is unfolded (the default); remembered by the editor.</summary>
-        public bool FramingOpen { get => EditorPrefs.GetBool(FramingOpenPref, true); set => EditorPrefs.SetBool(FramingOpenPref, value); }
+#if UNITY_EDITOR
+        public bool FramingOpen { get => UnityEditor.EditorPrefs.GetBool(FramingOpenPref, true); set => UnityEditor.EditorPrefs.SetBool(FramingOpenPref, value); }
+#else
+        public bool FramingOpen { get; set; } = true;
+#endif
         /// <summary>The style picker tab shown in the panel (pose, light, background or expression); survives host rebuilds.</summary>
         public int StyleTab { get; set; }
         public string Status { get; set; }
@@ -265,7 +268,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 throw new InvalidOperationException("Photoshoot image was not captured.");
             }
 
-            texture.name = $"Orbiters Photoshoot {PhotoshootPanel.DisplayName(shotKind)}";
+            texture.name = $"Orbiters Photoshoot {PhotoshootService.ShotDisplayName(shotKind)}";
             if (text != null && !text.IsEmpty) PhotoshootTextRenderer.Composite(texture, text);
             return texture;
         }

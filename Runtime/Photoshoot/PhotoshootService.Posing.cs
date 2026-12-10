@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -60,16 +58,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             bool changed = false;
             bool rootRotationChanged = false;
             Dictionary<string, int> muscleIndices = BuildHumanoidMuscleIndexLookup();
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+            foreach (var binding in PhotoshootAssets.Curves(clip))
             {
-                var curve = AnimationUtility.GetEditorCurve(clip, binding);
-                if (curve == null)
-                {
-                    continue;
-                }
-
-                float value = curve.Evaluate(0f);
-                if (TryGetHumanoidMuscleIndex(binding.propertyName, muscleIndices, out int muscleIndex) &&
+                float value = binding.Value;
+                if (TryGetHumanoidMuscleIndex(binding.Property, muscleIndices, out int muscleIndex) &&
                     humanPose.muscles != null &&
                     muscleIndex < humanPose.muscles.Length)
                 {
@@ -78,7 +70,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     continue;
                 }
 
-                if (ApplyHumanoidRootCurve(binding.propertyName, value, ref humanPose, ref rootRotationChanged))
+                if (ApplyHumanoidRootCurve(binding.Property, value, ref humanPose, ref rootRotationChanged))
                 {
                     changed = true;
                 }

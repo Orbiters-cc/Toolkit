@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+#if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.SceneManagement;
+#endif
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -172,8 +174,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 camera.targetTexture = target.sceneRenderTexture;
                 // Asynchronous shader compilation draws not-yet-compiled variants as a cyan placeholder;
                 // a photoshoot must show (and capture) the real materials.
+#if UNITY_EDITOR
                 bool asyncCompilation = ShaderUtil.allowAsyncCompilation;
                 ShaderUtil.allowAsyncCompilation = false;
+#endif
                 try
                 {
                     if (faceBlendshapesChanged)
@@ -185,7 +189,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 }
                 finally
                 {
+#if UNITY_EDITOR
                     ShaderUtil.allowAsyncCompilation = asyncCompilation;
+#endif
                 }
                 ApplyShotPostProcess(request, target);
                 MarkRenderTargetUpdated(target);
@@ -248,7 +254,11 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
                 if (scene.IsValid())
                 {
+#if UNITY_EDITOR
                     EditorSceneManager.ClosePreviewScene(scene);
+#else
+                    CloseRuntimeScene(scene);
+#endif
                     scene = default(Scene);
                 }
 
@@ -268,8 +278,16 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             {
                 if (!scene.IsValid() || !scene.isLoaded)
                 {
+#if UNITY_EDITOR
                     scene = EditorSceneManager.NewPreviewScene();
+#else
+                    scene = NewRuntimeScene();
+#endif
                 }
+#if !UNITY_EDITOR
+                // A player shows only this session's scene while it works: every scene is drawn by every camera there.
+                IsolateScene(scene);
+#endif
             }
 
             private PreviewRenderTarget GetRenderTarget(ShotKind shotKind)
@@ -324,7 +342,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 camera.hideFlags = HideFlags.DontSave;
                 // Renders on demand, and only the objects and lights of this photoshoot's scene.
                 camera.enabled = false;
+#if UNITY_EDITOR
                 camera.scene = scene;
+#endif
             }
 
             private bool EnsureAvatarCopy(GameObject avatarRoot, AnimationClip bodyPose, out bool poseChanged)
@@ -332,7 +352,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 poseChanged = false;
                 CaptureSourceAppearance(avatarRoot, appearanceNow);
                 bool sourceUnchanged = sourceAppearance != null && SameValues(sourceAppearance, appearanceNow);
-                int currentPoseRevision = bodyPose != null ? EditorUtility.GetDirtyCount(bodyPose) : 0;
+                int currentPoseRevision = bodyPose != null ? PhotoshootAssets.DirtyCount(bodyPose) : 0;
                 // By reference: a removed pose of the user's is destroyed, and would equal the default pose (null) otherwise.
                 if (avatarCopy != null && lastAvatarRoot == avatarRoot && sourceUnchanged && ReferenceEquals(lastBodyPose, bodyPose) && bodyPoseRevision == currentPoseRevision)
                 {
@@ -405,7 +425,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 void ObjectState(UnityEngine.Object value)
                 {
                     values.Add(value != null ? value.GetInstanceID() : 0);
-                    values.Add(value != null ? EditorUtility.GetDirtyCount(value) : 0);
+                    values.Add(value != null ? PhotoshootAssets.DirtyCount(value) : 0);
                 }
                 void Vector(Vector3 value) { values.Add(value.x.GetHashCode()); values.Add(value.y.GetHashCode()); values.Add(value.z.GetHashCode()); }
                 var transforms = appearanceTransforms;
@@ -854,7 +874,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 Shader shader = Shader.Find(BannerEffectShaderName);
                 if (shader == null)
                 {
-                    shader = AssetDatabase.LoadAssetAtPath<Shader>(BannerEffectShaderPath);
+                    shader = PhotoshootAssets.Load<Shader>(BannerEffectShaderPath);
                 }
                 if (shader == null)
                 {

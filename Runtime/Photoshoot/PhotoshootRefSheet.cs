@@ -1,5 +1,4 @@
 using System;
-using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
@@ -95,8 +94,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static Font LabelFont()
         {
             if (labelFont != null) return labelFont;
-            labelFont = EditorGUIUtility.Load("Fonts/Inter/Inter-Italic.ttf") as Font;
-            if (labelFont == null) labelFont = EditorStyles.standardFont;
+            labelFont = PhotoshootAssets.LabelFont();
             return labelFont;
         }
 

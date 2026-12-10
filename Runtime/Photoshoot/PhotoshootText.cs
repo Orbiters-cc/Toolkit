@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
@@ -38,7 +37,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// <summary>The font to draw with: the asset at <see cref="font"/>, or Unity's default font.</summary>
         public static Font LoadFont(string path)
         {
-            var font = string.IsNullOrEmpty(path) ? null : AssetDatabase.LoadAssetAtPath<Font>(path);
+            var font = string.IsNullOrEmpty(path) ? null : PhotoshootAssets.Load<Font>(path);
             return font ? font : DefaultFont;
         }
 
@@ -51,7 +50,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             if (font == DefaultFont) return "Unity default";
             var names = font.fontNames;
             if (names != null && names.Length > 0 && !string.IsNullOrWhiteSpace(names[0])) return names[0];
-            return ObjectNames.NicifyVariableName(font.name.Replace("-Regular", ""));
+            return PhotoshootAssets.Nicify(font.name.Replace("-Regular", ""));
         }
     }
 
@@ -237,7 +236,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static Material Material()
         {
             if (material) return material;
-            var shader = Shader.Find(ShaderName) ?? AssetDatabase.LoadAssetAtPath<Shader>(ShaderPath);
+            var shader = PhotoshootAssets.Shader(ShaderName, ShaderPath);
             if (!shader) throw new InvalidOperationException("The photoshoot's text shader is missing: reimport Orbiters Toolkit.");
             return material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         }

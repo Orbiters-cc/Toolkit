@@ -63,7 +63,7 @@ public sealed class PhotoshootPosesTests
         var clip = Own(new AnimationClip { name = "Spin" });
         AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Transform), "m_LocalPosition.y"), AnimationCurve.Constant(0f, 1f, 2f));
         int before = PhotoshootPoses.Files().Count();
-        Assert.Throws<InvalidOperationException>(() => PhotoshootPoses.Add(clip));
+        Assert.Throws<InvalidOperationException>(() => PhotoshootPoseImport.Add(clip));
         Assert.That(PhotoshootPoses.Files().Count(), Is.EqualTo(before), "Nothing is saved.");
     }
 

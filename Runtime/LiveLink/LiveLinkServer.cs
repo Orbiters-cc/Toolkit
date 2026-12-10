@@ -8,7 +8,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 
 namespace Orbiters.Toolkit.Editor.LiveLink
 {
@@ -249,8 +251,10 @@ namespace Orbiters.Toolkit.Editor.LiveLink
             Port = ((IPEndPoint)listener.LocalEndpoint).Port;
             acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = threadName };
             acceptThread.Start();
+#if UNITY_EDITOR
             EditorApplication.update += Pump;
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
+#endif
         }
 
         /// <summary>Queues a frame on one connection; false when it is gone (or was cut off for not reading).</summary>
@@ -600,6 +604,12 @@ namespace Orbiters.Toolkit.Editor.LiveLink
             return true;
         }
 
+        /// <summary>
+        /// Hands what came to the listeners, on the calling thread. The editor does this on its own each update; a player
+        /// calls it from its main loop.
+        /// </summary>
+        public void PumpNow() => Pump();
+
         // Main thread: connections, disconnections and frames in arrival order; collapsed frames in the place of the
         // first of their run, as the newest of it. Frames of a connection that is gone (replaced, closed) are dropped.
         private void Pump()
@@ -637,8 +647,10 @@ namespace Orbiters.Toolkit.Editor.LiveLink
         {
             if (disposed) return;
             disposed = true;
+#if UNITY_EDITOR
             EditorApplication.update -= Pump;
             AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
+#endif
             // Only to connections of the session: a stranger never hears from Unity.
             if (closingType.HasValue) Broadcast(closingType.Value);
             Connection[] all;

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Orbiters.Toolkit.Storage;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
@@ -92,7 +94,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 {
                     setup.poseInLibrary = option.custom;
                     setup.pose = option.custom ? Path.GetFileName(option.assetPath) : option.assetPath;
-                    setup.poseGuid = option.custom ? "" : AssetDatabase.AssetPathToGUID(option.assetPath);
+                    setup.poseGuid = option.custom ? "" : PhotoshootAssets.PathToGuid(option.assetPath);
                     if (option.custom) setup.PoseSource = option.assetPath;
                 }
             }
@@ -103,7 +105,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 {
                     setup.backgroundInLibrary = option.custom;
                     setup.background = option.custom ? Path.GetFileName(option.assetPath) : option.assetPath;
-                    setup.backgroundGuid = option.custom ? "" : AssetDatabase.AssetPathToGUID(option.assetPath);
+                    setup.backgroundGuid = option.custom ? "" : PhotoshootAssets.PathToGuid(option.assetPath);
                     if (option.custom) setup.BackgroundSource = option.assetPath;
                 }
             }
@@ -221,7 +223,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 return options.FindIndex(o => custom(o) && string.Equals(Path.GetFileName(path(o) ?? ""), wanted, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrEmpty(guid))
             {
-                string byGuid = AssetDatabase.GUIDToAssetPath(guid);
+                string byGuid = PhotoshootAssets.GuidToPath(guid);
                 int index = string.IsNullOrEmpty(byGuid) ? -1 : options.FindIndex(o => !custom(o) && string.Equals(path(o), byGuid, StringComparison.OrdinalIgnoreCase));
                 if (index >= 0) return index;
             }
@@ -282,7 +284,18 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
     public static class PhotoshootSetupStore
     {
         public const string FileName = "photoshoot.json";
-        private static string ProjectRoot => Path.GetDirectoryName(Application.dataPath);
+
+        /// <summary>The project the setups are read from: Unity's own in the editor; set by a player (N4N0's studio), which
+        /// reads a project it never opens.</summary>
+        public static string ProjectRootOverride;
+
+        /// <summary>
+        /// Where <see cref="Save"/> writes in a player: a folder of the player's own, laid out as the project is, whose files
+        /// its host moves into the project. Null in the editor, which writes into the project through the asset database.
+        /// </summary>
+        public static string WriteRoot;
+
+        private static string ProjectRoot => ProjectRootOverride ?? Path.GetDirectoryName(Application.dataPath);
 
         /// <summary>The asset path of the setup saved for this subject under <paramref name="root"/>, or null.</summary>
         public static string Find(string root, string blueprintId, string objectId)
@@ -324,6 +337,14 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             if (setup == null) throw new ArgumentNullException(nameof(setup));
             string folder = Path.GetDirectoryName(path).Replace('\\', '/');
+            if (WriteRoot != null)
+            {
+                SaveAsFiles(path, folder, setup);
+                return;
+            }
+#if !UNITY_EDITOR
+            throw new InvalidOperationException("A player saves photoshoot setups through PhotoshootSetupStore.WriteRoot.");
+#else
             EnsureFolder(folder);
             string fullFolder = Path.Combine(ProjectRoot, folder);
             setup.poseCopy = Copy(setup.PoseSource, fullFolder, "photoshoot pose", setup.poseInLibrary ? setup.poseCopy : null);
@@ -340,17 +361,36 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             if (!string.IsNullOrEmpty(setup.poseCopy)) AssetDatabase.ImportAsset(folder + "/" + setup.poseCopy);
             if (!string.IsNullOrEmpty(setup.backgroundCopy)) AssetDatabase.ImportAsset(folder + "/" + setup.backgroundCopy);
+#endif
+        }
+
+        /// <summary>
+        /// <see cref="Save"/> for a player: the setup and its copies as plain files under <see cref="WriteRoot"/> at the same
+        /// relative paths, for its host to move into the project (which removes the folder's other "photoshoot *" files, as the
+        /// editor does). A copy kept in the project when no source is known is named as kept.
+        /// </summary>
+        private static void SaveAsFiles(string path, string folder, PhotoshootSetup setup)
+        {
+            string writeFolder = Path.Combine(WriteRoot, folder);
+            string projectFolder = Path.Combine(ProjectRoot, folder);
+            Directory.CreateDirectory(writeFolder);
+            setup.poseCopy = Copy(setup.PoseSource, writeFolder, "photoshoot pose", setup.poseInLibrary ? setup.poseCopy : null, projectFolder);
+            setup.backgroundCopy = Copy(setup.BackgroundSource, writeFolder, "photoshoot background", setup.backgroundInLibrary ? setup.backgroundCopy : null, projectFolder);
+            setup.format = PhotoshootSetup.CurrentFormat;
+            setup.saved = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            File.WriteAllText(Path.Combine(WriteRoot, path), setup.ToJson());
         }
 
         // The library file copied beside the setup as "<name><ext>"; the copy already there is kept when no source is known.
-        private static string Copy(string source, string folder, string name, string kept)
+        private static string Copy(string source, string folder, string name, string kept, string keptFolder = null)
         {
-            if (string.IsNullOrEmpty(source) || !File.Exists(source)) return kept != null && File.Exists(Path.Combine(folder, kept)) ? kept : "";
+            if (string.IsNullOrEmpty(source) || !File.Exists(source)) return kept != null && File.Exists(Path.Combine(keptFolder ?? folder, kept)) ? kept : "";
             string file = name + Path.GetExtension(source).ToLowerInvariant();
             File.Copy(source, Path.Combine(folder, file), true);
             return file;
         }
 
+#if UNITY_EDITOR
         private static void EnsureFolder(string folder)
         {
             if (AssetDatabase.IsValidFolder(folder)) return;
@@ -358,6 +398,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             EnsureFolder(parent);
             AssetDatabase.CreateFolder(parent, Path.GetFileName(folder));
         }
+#endif
 
         private static string AssetPaths(string full)
         {
