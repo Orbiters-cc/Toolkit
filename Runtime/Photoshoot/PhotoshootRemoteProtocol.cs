@@ -354,8 +354,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string localPath;
             public bool arrangementSaved;
             public string warning;
-            /// <summary>A player: the picture and arrangement for N4N0 to put into the project.</summary>
-            public StagedFiles staged;
+            /// <summary>A player: the picture and arrangement for N4N0 to put into the project (empty from an editor, never null).</summary>
+            public StagedFiles staged = new StagedFiles();
         }
 
         internal sealed class StateUpdatedPayload
@@ -363,7 +363,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public ulong seq;
             public StateDto state;
             public float[] placementPerFrame;
-            public StagedFiles staged;
+            public StagedFiles staged = new StagedFiles();
         }
 
         internal sealed class ErrorPayload
