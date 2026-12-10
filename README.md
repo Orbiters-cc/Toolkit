@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.15 — 2026-12-10
+
+- **Avatar thumbnails from Orbiters - N4N0.** The app's thumbnail studio takes an avatar's picture through this project:
+  in a hidden Unity when the project is closed, or through your open editor, without changing your scene, selection or
+  play mode. Shaders, poses and expressions look exactly as they do in My Avatar's photoshoot.
+- **Sessions end by themselves** when Orbiters - N4N0 closes or loses the connection, and clean up everything they loaded.
+
 ## 0.5.14 — 2026-12-08
 
 - **N4N0's camera marks.** An avatar uploaded with this Toolkit can show five small round marks (a magenta dot in a green
