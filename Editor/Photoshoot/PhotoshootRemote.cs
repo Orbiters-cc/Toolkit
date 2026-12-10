@@ -59,6 +59,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static Scene? openedAdditiveScene;
         private static readonly List<string> textFonts = new List<string>();
         private static readonly Queue<PhotoshootRemoteRendering.SwatchTask> swatchQueue = new Queue<PhotoshootRemoteRendering.SwatchTask>();
+        /// <summary>The card pictures N4N0 keeps for the open avatar (sent with OpenAvatar): never rendered again.</summary>
+        private static HashSet<string> cachedSwatches = new HashSet<string>();
 
         // Settle re-renders after a pose or expression change (skinned meshes catch up over 2 ticks).
         private static int settleRemaining;
@@ -387,6 +389,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static void HandleOpenAvatar(int conn, PhotoshootRemoteProtocol.OpenAvatarPayload req)
         {
             swatchQueue.Clear();
+            cachedSwatches = PhotoshootRemoteRendering.Cached(req.cachedSwatches);
             settleRemaining = 0;
             state?.Dispose();
             state = new PhotoshootState();
@@ -662,7 +665,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static void QueueAllSwatches()
         {
             swatchQueue.Clear();
-            foreach (var task in PhotoshootRemoteRendering.AllSwatches(state)) swatchQueue.Enqueue(task);
+            foreach (var task in PhotoshootRemoteRendering.AllSwatches(state, cachedSwatches)) swatchQueue.Enqueue(task);
         }
 
         private static void SendSwatch(int conn, PhotoshootRemoteRendering.SwatchTask task)

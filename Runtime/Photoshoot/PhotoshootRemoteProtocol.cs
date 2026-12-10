@@ -144,6 +144,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string bundle = "";
             public string objectId = "";
             public string projectPath = "";
+            /// <summary>Card pictures N4N0 already keeps for this avatar: they are not rendered or sent again.</summary>
+            public List<SwatchRef> cachedSwatches = new List<SwatchRef>();
+        }
+
+        /// <summary>One card picture, by its kind ("pose", "light", "background") and its key as a Swatch frame names it.</summary>
+        internal sealed class SwatchRef
+        {
+            public string kind = "";
+            public string key = "";
         }
 
         internal sealed class PrepareBundlePayload

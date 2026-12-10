@@ -115,8 +115,31 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             };
         }
 
-        /// <summary>Every card picture of the catalog, poses first.</summary>
-        internal static IEnumerable<SwatchTask> AllSwatches(PhotoshootState state)
+        /// <summary>The card pictures N4N0 said it keeps, as <see cref="AllSwatches"/> compares them.</summary>
+        internal static HashSet<string> Cached(List<PhotoshootRemoteProtocol.SwatchRef> refs)
+        {
+            var set = new HashSet<string>();
+            if (refs == null) return set;
+            foreach (var r in refs)
+            {
+                if (r != null && !string.IsNullOrEmpty(r.key)) set.Add(SwatchId(r.kind, r.key));
+            }
+            return set;
+        }
+
+        private static string SwatchId(string kind, string key) =>
+            (kind ?? "").Trim().ToLowerInvariant() + "\n" + (key ?? "").Trim().Replace('\\', '/').ToLowerInvariant();
+
+        /// <summary>Every card picture of the catalog, poses first, but those N4N0 keeps already (<paramref name="cached"/>).</summary>
+        internal static IEnumerable<SwatchTask> AllSwatches(PhotoshootState state, HashSet<string> cached = null)
+        {
+            foreach (var task in Swatches(state))
+            {
+                if (cached == null || !cached.Contains(SwatchId(task.Kind, task.Key))) yield return task;
+            }
+        }
+
+        private static IEnumerable<SwatchTask> Swatches(PhotoshootState state)
         {
             if (state?.Catalog == null) yield break;
             for (int i = 0; i < state.Catalog.bodyPoses.Count; i++)
