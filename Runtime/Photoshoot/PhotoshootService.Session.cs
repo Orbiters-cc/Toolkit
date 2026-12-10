@@ -171,6 +171,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     lastAmbient = ambient;
                 }
 
+                // A player solves what the editor's own update loop would (VRChat's constraints) on the posed copy.
+                BeforeRender?.Invoke(avatarCopy);
                 camera.targetTexture = target.sceneRenderTexture;
                 // Asynchronous shader compilation draws not-yet-compiled variants as a cyan placeholder;
                 // a photoshoot must show (and capture) the real materials.

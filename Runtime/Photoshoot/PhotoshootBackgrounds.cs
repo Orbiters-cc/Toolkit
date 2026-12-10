@@ -8,7 +8,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
     /// <summary>Backgrounds the user adds to the photoshoot: copies of their pictures in their own <see cref="PhotoshootLibrary{T}"/>.</summary>
     internal static class PhotoshootBackgrounds
     {
-        private static readonly PhotoshootLibrary<Texture2D> Library =
+        internal static readonly PhotoshootLibrary<Texture2D> Library =
             new PhotoshootLibrary<Texture2D>(() => PhotoshootLibrary.UserFolder("Backgrounds"), Read, ".png", ".jpg", ".jpeg");
 
         internal static bool IsPicture(string path) => Library.Holds(path);
@@ -27,6 +27,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// <summary>Takes a picture a project kept with its photoshoot setup back into the folder as <paramref name="name"/>.</summary>
         internal static string Restore(string file, string name)
         {
+#if !UNITY_EDITOR
+            throw new InvalidOperationException("A player does not write into the library.");
+#endif
             if (!IsPicture(file)) throw new InvalidOperationException("Choose a PNG or JPEG picture.");
             string path = Library.NewPath(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(file) : name, Path.GetExtension(file).ToLowerInvariant());
             File.Copy(file, path);

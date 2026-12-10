@@ -1,7 +1,18 @@
-#if !UNITY_EDITOR
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+
+namespace Orbiters.Toolkit.Editor.Photoshoot
+{
+    public static partial class PhotoshootService
+    {
+        /// <summary>Called with the posed, turned and framed avatar copy right before it is drawn (null in the editor).</summary>
+        internal static Action<GameObject> BeforeRender;
+    }
+}
+
+#if !UNITY_EDITOR
 
 namespace Orbiters.Toolkit.Editor.Photoshoot
 {
@@ -23,7 +34,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             runtimeScenes.Remove(scene);
             hiddenByIsolation.Remove(scene);
-            foreach (var root in scene.GetRootGameObjects()) Object.DestroyImmediate(root);
+            foreach (var root in scene.GetRootGameObjects()) UnityEngine.Object.DestroyImmediate(root);
             SceneManager.UnloadSceneAsync(scene);
         }
 

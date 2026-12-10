@@ -47,6 +47,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// </summary>
         internal static string Restore(string file, string name)
         {
+#if !UNITY_EDITOR
+            throw new InvalidOperationException("A player does not write into the library.");
+#endif
             if (!string.Equals(Path.GetExtension(file), Extension, StringComparison.OrdinalIgnoreCase) || Read(file) == null)
                 throw new InvalidOperationException(Path.GetFileName(file) + " is not a saved pose.");
             string path = Library.NewPath(string.IsNullOrWhiteSpace(name) ? "Pose" : name, Extension);

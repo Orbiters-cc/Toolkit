@@ -58,7 +58,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static PhotoshootSetup openedSetup;
         private static Scene? openedAdditiveScene;
         private static readonly List<string> textFonts = new List<string>();
-        private static readonly Queue<SwatchTask> swatchQueue = new Queue<SwatchTask>();
+        private static readonly Queue<PhotoshootRemoteRendering.SwatchTask> swatchQueue = new Queue<PhotoshootRemoteRendering.SwatchTask>();
 
         // Settle re-renders after a pose or expression change (skinned meshes catch up over 2 ticks).
         private static int settleRemaining;
@@ -66,13 +66,6 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static int settleWidth = 512;
         private static int settleHeight = 384;
         private static bool settleInteractive;
-
-        private struct SwatchTask
-        {
-            public string Kind;
-            public int Index;
-            public string Key;
-        }
 
         static PhotoshootRemote()
         {
@@ -462,18 +455,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
             int w = Mathf.Clamp(req.width, 64, 1920);
             int h = Mathf.Clamp(req.height, 64, 1080);
-            if (!state.HasPreviewTexture(PhotoshootService.ShotKind.Thumbnail))
-            {
-                state.RenderPreview(avatarRoot, PhotoshootService.ShotKind.Thumbnail, new Vector2Int(w, h), false);
-            }
-            if (state.TrySuggestFraming(PhotoshootService.ShotKind.Thumbnail, new Vector2Int(w, h), preset, out float zoom, out Vector2 placement))
-            {
-                state.FramingPreset = preset;
-                state.Zoom = Mathf.Clamp(zoom, PhotoshootState.MinZoom, PhotoshootState.MaxZoom);
-                state.Placement = new Vector2(
-                    Mathf.Clamp(placement.x, -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement),
-                    Mathf.Clamp(placement.y, -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement));
-            }
+            PhotoshootRemoteRendering.ApplyPreset(state, avatarRoot, preset, w, h);
             RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false);
         }
 
@@ -493,20 +475,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static void HandleResetFraming(int conn, PhotoshootRemoteProtocol.ResetFramingPayload req)
         {
             if (state == null || avatarRoot == null) return;
-            if (state.RefSheetOpen)
-            {
-                state.RefSheetZoom = 1f;
-                state.RefSheetLift = 0f;
-            }
-            else
-            {
-                state.FramingPreset = null;
-                state.Zoom = PhotoshootState.DefaultZoom;
-                state.Placement = Vector2.zero;
-                state.RotationDegrees = 0f;
-                state.TiltDegrees = 0f;
-                state.Pivot = PhotoshootService.TurnPivot.Hips;
-            }
+            PhotoshootRemoteRendering.ResetFraming(state);
             int w = Mathf.Clamp(req.width, 64, 1920);
             int h = Mathf.Clamp(req.height, 64, 1080);
             RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false);
@@ -673,41 +642,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static void RenderAndSendFrame(int conn, ulong seq, int width, int height, bool interactive, bool refit, bool forceBlendshapes, bool fromSettle)
         {
             if (state == null || avatarRoot == null) return;
-            var size = new Vector2Int(width, height);
-            Texture source;
-
-            if (state.RefSheetOpen)
+            var frame = PhotoshootRemoteRendering.RenderFrame(state, avatarRoot, seq, width, height, interactive, refit, forceBlendshapes);
+            if (frame.Error != null)
             {
-                state.RenderRefSheet(avatarRoot, size, refit, forceBlendshapes);
-                source = state.RefSheetPreview;
-            }
-            else
-            {
-                state.RenderPreview(avatarRoot, PhotoshootService.ShotKind.Thumbnail, size, forceBlendshapes);
-                if (refit && state.FramingPreset.HasValue)
-                {
-                    if (state.TrySuggestFraming(PhotoshootService.ShotKind.Thumbnail, size, state.FramingPreset.Value, out float zoom, out Vector2 placement))
-                    {
-                        zoom = Mathf.Clamp(zoom, PhotoshootState.MinZoom, PhotoshootState.MaxZoom);
-                        if (Mathf.Abs(Mathf.Log(zoom) - Mathf.Log(state.Zoom)) >= 0.01f || (placement - state.Placement).sqrMagnitude >= 0.0001f)
-                        {
-                            state.Zoom = zoom;
-                            state.Placement = placement;
-                            state.RenderPreview(avatarRoot, PhotoshootService.ShotKind.Thumbnail, size, false);
-                        }
-                    }
-                }
-                source = state.GetPreviewTexture(PhotoshootService.ShotKind.Thumbnail);
-            }
-
-            if (!string.IsNullOrEmpty(state.Error) || source == null)
-            {
-                SendError(conn, seq, "render_failed", state.Error ?? "Photoshoot frame could not be rendered.");
+                SendError(conn, seq, "render_failed", frame.Error);
                 return;
             }
-
-            bool unsettled = state.TakeUnsettled();
-            if (unsettled && !fromSettle)
+            if (frame.Unsettled && !fromSettle)
             {
                 settleRemaining = 2;
                 settleSeq = seq;
@@ -715,161 +656,25 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 settleHeight = height;
                 settleInteractive = interactive;
             }
-
-            var shotColors = !interactive && !state.RefSheetOpen ? PhotoshootFrames.ExtractShotColors(source) : new List<float[]>();
-            float[] textBounds = null;
-            byte[] encoded;
-            string format = interactive ? "jpg" : "png";
-
-            var read = PhotoshootFrames.ReadTexture2D(source, width, height);
-            try
-            {
-                if (!state.RefSheetOpen && state.Text != null && !state.Text.IsEmpty)
-                {
-                    var textImg = PhotoshootTextRenderer.Render(state.Text, width, height, out var bounds);
-                    if (textImg != null)
-                    {
-                        try
-                        {
-                            textBounds = new[] { bounds.x / width, bounds.y / height, bounds.width / width, bounds.height / height };
-                            PhotoshootFrames.CompositePixels(read, textImg, bounds);
-                        }
-                        finally
-                        {
-                            UnityEngine.Object.DestroyImmediate(textImg);
-                        }
-                    }
-                }
-                encoded = interactive ? read.EncodeToJPG(88) : read.EncodeToPNG();
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(read);
-            }
-
-            var perFrame = state.PlacementPerFrame(PhotoshootService.ShotKind.Thumbnail, size);
-            float liftPerView = state.RefSheetOpen ? state.RefSheetLiftPerView(size) : 1f;
-            var meta = new PhotoshootRemoteProtocol.FrameMetaPayload
-            {
-                seq = seq,
-                width = width,
-                height = height,
-                format = format,
-                refSheet = state.RefSheetOpen,
-                state = PhotoshootRemoteProtocol.StateDto.From(state),
-                placementPerFrame = new[] { perFrame.x, perFrame.y },
-                refSheetLiftPerView = liftPerView,
-                textBounds = textBounds,
-                shotColors = shotColors,
-                unsettled = unsettled,
-            };
-            server?.Send(conn, (byte)PhotoshootRemoteProtocol.FrameType.Frame, PhotoshootRemoteProtocol.EncodeBinary(meta, encoded));
+            server?.Send(conn, (byte)PhotoshootRemoteProtocol.FrameType.Frame, PhotoshootRemoteProtocol.EncodeBinary(frame.Meta, frame.Image));
         }
 
         private static void QueueAllSwatches()
         {
             swatchQueue.Clear();
-            if (state?.Catalog == null) return;
-            for (int i = 0; i < state.Catalog.bodyPoses.Count; i++)
-            {
-                var p = state.Catalog.bodyPoses[i];
-                swatchQueue.Enqueue(new SwatchTask { Kind = "pose", Index = i, Key = string.IsNullOrEmpty(p.assetPath) ? "__default_pose" : p.assetPath });
-            }
-            for (int i = 0; i < state.Catalog.lightPresets.Count; i++)
-            {
-                swatchQueue.Enqueue(new SwatchTask { Kind = "light", Index = i, Key = state.Catalog.lightPresets[i].displayName ?? ("light_" + i) });
-            }
-            for (int i = 0; i < state.Catalog.backgrounds.Count; i++)
-            {
-                var bg = state.Catalog.backgrounds[i];
-                if (!bg.solidColor && bg.texture != null)
-                {
-                    swatchQueue.Enqueue(new SwatchTask { Kind = "background", Index = i, Key = bg.assetPath ?? bg.displayName ?? ("bg_" + i) });
-                }
-            }
+            foreach (var task in PhotoshootRemoteRendering.AllSwatches(state)) swatchQueue.Enqueue(task);
         }
 
-        private static void SendSwatch(int conn, SwatchTask task)
+        private static void SendSwatch(int conn, PhotoshootRemoteRendering.SwatchTask task)
         {
-            if (state?.Catalog == null || avatarRoot == null) return;
-            Texture tex = null;
-            int maxSide = 64;
-            switch (task.Kind)
-            {
-                case "pose":
-                    if (task.Index >= 0 && task.Index < state.Catalog.bodyPoses.Count)
-                        tex = state.GetPoseIcon(avatarRoot, state.Catalog.bodyPoses[task.Index]);
-                    break;
-                case "light":
-                    if (task.Index >= 0 && task.Index < state.Catalog.lightPresets.Count)
-                        tex = state.GetLightIcon(state.Catalog.lightPresets[task.Index]);
-                    break;
-                case "background":
-                    if (task.Index >= 0 && task.Index < state.Catalog.backgrounds.Count)
-                    {
-                        tex = state.Catalog.backgrounds[task.Index].texture;
-                        maxSide = 96;
-                    }
-                    break;
-            }
-            if (tex == null) return;
-            float scale = Mathf.Min(1f, maxSide / (float)Mathf.Max(1, Mathf.Max(tex.width, tex.height)));
-            int w = Mathf.Max(1, Mathf.RoundToInt(tex.width * scale));
-            int h = Mathf.Max(1, Mathf.RoundToInt(tex.height * scale));
-            var read = PhotoshootFrames.ReadTexture2D(tex, w, h);
-            try
-            {
-                byte[] png = read.EncodeToPNG();
-                var meta = new PhotoshootRemoteProtocol.SwatchMetaPayload { kind = task.Kind, index = task.Index, key = task.Key };
-                server?.Send(conn, (byte)PhotoshootRemoteProtocol.FrameType.Swatch, PhotoshootRemoteProtocol.EncodeBinary(meta, png));
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(read);
-            }
+            byte[] png = PhotoshootRemoteRendering.RenderSwatch(state, avatarRoot, task, out var meta);
+            if (png == null) return;
+            server?.Send(conn, (byte)PhotoshootRemoteProtocol.FrameType.Swatch, PhotoshootRemoteProtocol.EncodeBinary(meta, png));
         }
 
-        private static void SendCatalog(int conn, bool hasAnimator, string missingArrangement)
-        {
-            var cat = state.Catalog;
-            var payload = new PhotoshootRemoteProtocol.CatalogPayload
-            {
-                avatarName = avatarRoot.name,
-                blueprintId = currentBlueprintId,
-                hasAnimator = hasAnimator,
-                missingArrangement = missingArrangement,
-                initialState = PhotoshootRemoteProtocol.StateDto.From(state),
-                openedState = PhotoshootRemoteProtocol.StateDto.From(state),
-                poses = cat.bodyPoses.Select(p => new PhotoshootRemoteProtocol.PoseItemDto
-                {
-                    displayName = p.displayName ?? "",
-                    assetPath = p.assetPath ?? "",
-                    custom = p.custom,
-                }).ToList(),
-                lights = cat.lightPresets.Select(l => new PhotoshootRemoteProtocol.LightItemDto
-                {
-                    displayName = l.displayName ?? "",
-                }).ToList(),
-                backgrounds = cat.backgrounds.Select(b => new PhotoshootRemoteProtocol.BackgroundItemDto
-                {
-                    displayName = b.displayName ?? "",
-                    assetPath = b.assetPath ?? "",
-                    solidColor = b.solidColor,
-                    custom = b.custom,
-                }).ToList(),
-                blendshapes = cat.faceBlendshapes.Select(b => new PhotoshootRemoteProtocol.BlendshapeItemDto
-                {
-                    name = b.name ?? "",
-                    rendererCount = b.rendererCount,
-                }).ToList(),
-                fonts = textFonts.Select(path => new PhotoshootRemoteProtocol.FontItemDto
-                {
-                    assetPath = path,
-                    familyName = PhotoshootText.FamilyName(PhotoshootText.LoadFont(path)),
-                }).ToList(),
-            };
-            SendJson(conn, PhotoshootRemoteProtocol.FrameType.Catalog, payload);
-        }
+        private static void SendCatalog(int conn, bool hasAnimator, string missingArrangement) =>
+            SendJson(conn, PhotoshootRemoteProtocol.FrameType.Catalog,
+                PhotoshootRemoteRendering.Catalog(state, avatarRoot, currentBlueprintId, hasAnimator, missingArrangement, textFonts));
 
         // ---- Scene / Avatar location ----------------------------------------------------------------------------
 
@@ -1013,15 +818,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             warning = null;
             try
             {
-                var now = PhotoshootSetup.From(state, avatarRoot);
-                var toStore = refSheetOnly ? (PhotoshootSetupStore.Load(setupPath) ?? openedSetup ?? now) : now;
-                if (refSheetOnly)
-                {
-                    toStore.refSheetBackground = now.refSheetBackground;
-                    toStore.refSheetSideFacesRight = now.refSheetSideFacesRight;
-                    toStore.refSheetZoom = now.refSheetZoom;
-                    toStore.refSheetLift = now.refSheetLift;
-                }
+                var toStore = PhotoshootRemoteRendering.SetupToKeep(state, avatarRoot, refSheetOnly,
+                    refSheetOnly ? PhotoshootSetupStore.Load(setupPath) : null, openedSetup);
                 toStore.subject = avatarRoot.name;
                 toStore.blueprintId = currentBlueprintId;
                 toStore.objectId = CurrentObjectId();

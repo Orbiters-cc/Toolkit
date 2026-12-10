@@ -35,6 +35,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             KeepArrangement = 12,
             Ping = 13,
             Bye = 14,
+            /// <summary>N4N0 changed the user's pose or background library (a player's <see cref="LibraryChange"/>): read it again.</summary>
+            ReloadLibrary = 15,
 
             // Unity -> Client
             Welcome = 101,
@@ -45,6 +47,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             StateUpdated = 106,
             Error = 107,
             Pong = 108,
+            /// <summary>A player's answer to adding or removing a pose or background: the files for N4N0 to copy and delete.</summary>
+            LibraryChange = 109,
         }
 
         internal static readonly LiveLinkFormat Format = new LiveLinkFormat(
@@ -83,6 +87,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     case FrameType.RemoveBackground: frame.Decoded = LiveLinkJson.Decode<AssetPathPayload>(frame.Payload); break;
                     case FrameType.Capture: frame.Decoded = LiveLinkJson.Decode<CapturePayload>(frame.Payload); break;
                     case FrameType.KeepArrangement: frame.Decoded = LiveLinkJson.Decode<KeepArrangementPayload>(frame.Payload); break;
+                    case FrameType.ReloadLibrary: frame.Decoded = LiveLinkJson.Decode<ReloadLibraryPayload>(frame.Payload); break;
                     case FrameType.Ping: frame.Decoded = new SeqPayload(); break;
                     case FrameType.Bye: frame.Decoded = frame.Payload.Length > 0 ? (LiveLinkJson.Decode<ByePayload>(frame.Payload) ?? new ByePayload()) : new ByePayload(); break;
                     default: return false;
@@ -130,6 +135,18 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string scene = "";
             public string path = "";
             public string name = "";
+            /// <summary>A player: the avatar's built bundle (LZ4), and what the editor would know of it.</summary>
+            public string bundle = "";
+            public string objectId = "";
+            public string projectPath = "";
+        }
+
+        internal sealed class ReloadLibraryPayload
+        {
+            /// <summary>"pose" or "background".</summary>
+            public string kind = "";
+            /// <summary>The library file to choose (one just added), or empty.</summary>
+            public string select = "";
         }
 
         internal sealed class RenderPayload
@@ -199,6 +216,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             public int protocol = Version;
             public string mode = "batch";
+            /// <summary>"direct": the host writes into the project and the library itself; "staged": a player, which writes
+            /// only into its own folder and lists in its answers what N4N0 copies and deletes.</summary>
+            public string writes = "direct";
             public string unityVersion = "";
             public string projectPath = "";
         }
@@ -272,6 +292,28 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string key = "";
         }
 
+        /// <summary>One file a player wrote in its own folder, for N4N0 to copy to <see cref="to"/> (a full path).</summary>
+        internal sealed class StagedCopy
+        {
+            public string from = "";
+            public string to = "";
+        }
+
+        /// <summary>A player's writes: copies to make and files to delete (with their .meta), all as full paths.</summary>
+        internal sealed class StagedFiles
+        {
+            public List<StagedCopy> copy = new List<StagedCopy>();
+            public List<string> remove = new List<string>();
+            [JsonIgnore] public bool IsEmpty => copy.Count == 0 && remove.Count == 0;
+        }
+
+        internal sealed class LibraryChangePayload
+        {
+            public string kind = "";
+            public string select = "";
+            public StagedFiles files = new StagedFiles();
+        }
+
         internal sealed class CapturedMetaPayload
         {
             public ulong seq;
@@ -281,6 +323,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string localPath;
             public bool arrangementSaved;
             public string warning;
+            /// <summary>A player: the picture and arrangement for N4N0 to put into the project.</summary>
+            public StagedFiles staged;
         }
 
         internal sealed class StateUpdatedPayload
@@ -288,6 +332,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public ulong seq;
             public StateDto state;
             public float[] placementPerFrame;
+            public StagedFiles staged;
         }
 
         internal sealed class ErrorPayload

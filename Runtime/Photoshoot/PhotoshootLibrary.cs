@@ -51,9 +51,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         }
 
         /// <summary>A free path in the folder (made if missing) for an item called <paramref name="name"/>: "name", else "name 2"…</summary>
-        internal string NewPath(string name, string extension)
+        /// <param name="create">False in a player, which writes nothing there: the path only.</param>
+        internal string NewPath(string name, string extension, bool create = true)
         {
-            Directory.CreateDirectory(Folder);
+            if (create) Directory.CreateDirectory(Folder);
             name = SafePaths.FileName(name, "Untitled");
             string path = Path.Combine(Folder, name + extension);
             for (int i = 2; File.Exists(path); i++) path = Path.Combine(Folder, name + " " + i + extension);
@@ -70,6 +71,20 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 loaded.Remove(path);
             }
             if (File.Exists(path)) File.Delete(path);
+        }
+
+        /// <summary>Whether <paramref name="path"/> is one of the folder's own files (never a file elsewhere).</summary>
+        internal bool Contains(string path) =>
+            !string.IsNullOrEmpty(path) && Path.GetFullPath(path).StartsWith(Path.GetFullPath(Folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Destroys what was loaded from <paramref name="path"/>, leaving the file (a player, whose host deletes it).</summary>
+        internal void Forget(string path)
+        {
+            if (path != null && loaded.TryGetValue(path, out var known))
+            {
+                if (known.item) UnityEngine.Object.DestroyImmediate(known.item);
+                loaded.Remove(path);
+            }
         }
 
         /// <summary>The file's object, read again when the file changed; null when it can't be read.</summary>
