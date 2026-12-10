@@ -45,6 +45,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static bool everConnected;
         private static int activeConnection = -1;
         private static double nextAttachPoll;
+        // Batch mode: the N4N0 process that started this worker; once it is gone the worker quits (checked each second).
+        private static int parentPid;
+        private static double nextParentCheck;
 
         // Current avatar photoshoot session.
         private static PhotoshootState state;
@@ -94,6 +97,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 return;
             }
             string sid = CommandLineArg("-orbitersPhotoshootSession") ?? "";
+            parentPid = int.TryParse(CommandLineArg("-orbitersPhotoshootParent"), out int pid) ? pid : 0;
+            if (parentPid > 0 && !ProcessAlive(parentPid))
+            {
+                Debug.Log("[Orbiters Photoshoot] The app that asked for this worker is gone; quitting.");
+                EditorApplication.Exit(0);
+                return;
+            }
             if (!StartServer(ep, sid, isBatch: true))
             {
                 EditorApplication.Exit(3);
@@ -228,6 +238,17 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         {
             if (server == null) return;
             double now = EditorApplication.timeSinceStartup;
+
+            if (batchMode && parentPid > 0 && now >= nextParentCheck)
+            {
+                nextParentCheck = now + 1.0;
+                if (!ProcessAlive(parentPid))
+                {
+                    Debug.Log("[Orbiters Photoshoot] The app that asked for this worker is gone; ending the session.");
+                    ShutdownSession(exitBatch: true);
+                    return;
+                }
+            }
 
             if (!everConnected)
             {
@@ -1203,6 +1224,17 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
             }
             return null;
+        }
+
+        private static bool ProcessAlive(int pid)
+        {
+            try
+            {
+                using (var p = Process.GetProcessById(pid)) return !p.HasExited;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (Exception) { return true; } // Not allowed to look at it: it exists.
         }
 
         private static string NewToken()
