@@ -37,6 +37,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             Bye = 14,
             /// <summary>N4N0 changed the user's pose or background library (a player's <see cref="LibraryChange"/>): read it again.</summary>
             ReloadLibrary = 15,
+            /// <summary>A player: make the fast-opening copy of an avatar's bundle now, before it is opened.</summary>
+            PrepareBundle = 16,
 
             // Unity -> Client
             Welcome = 101,
@@ -49,6 +51,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             Pong = 108,
             /// <summary>A player's answer to adding or removing a pose or background: the files for N4N0 to copy and delete.</summary>
             LibraryChange = 109,
+            /// <summary>A player's answer to <see cref="PrepareBundle"/>.</summary>
+            Prepared = 110,
         }
 
         internal static readonly LiveLinkFormat Format = new LiveLinkFormat(
@@ -88,6 +92,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     case FrameType.Capture: frame.Decoded = LiveLinkJson.Decode<CapturePayload>(frame.Payload); break;
                     case FrameType.KeepArrangement: frame.Decoded = LiveLinkJson.Decode<KeepArrangementPayload>(frame.Payload); break;
                     case FrameType.ReloadLibrary: frame.Decoded = LiveLinkJson.Decode<ReloadLibraryPayload>(frame.Payload); break;
+                    case FrameType.PrepareBundle: frame.Decoded = LiveLinkJson.Decode<PrepareBundlePayload>(frame.Payload); break;
                     case FrameType.Ping: frame.Decoded = new SeqPayload(); break;
                     case FrameType.Bye: frame.Decoded = frame.Payload.Length > 0 ? (LiveLinkJson.Decode<ByePayload>(frame.Payload) ?? new ByePayload()) : new ByePayload(); break;
                     default: return false;
@@ -139,6 +144,21 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string bundle = "";
             public string objectId = "";
             public string projectPath = "";
+        }
+
+        internal sealed class PrepareBundlePayload
+        {
+            public string bundle = "";
+        }
+
+        internal sealed class PreparedPayload
+        {
+            public string bundle = "";
+            public bool ok;
+            /// <summary>Whether the copy was already there.</summary>
+            public bool cached;
+            public double milliseconds;
+            public string error;
         }
 
         internal sealed class ReloadLibraryPayload
