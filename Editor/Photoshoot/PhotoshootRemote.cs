@@ -919,45 +919,32 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 }
             }
 
-            // 1. Match by VRChat blueprintId (preferred).
-            if (!string.IsNullOrEmpty(blueprintId) && FindBlueprintId != null)
+            // Every object that is the avatar by its VRChat blueprint ID, its hierarchy path or (with an Animator) its name,
+            // ranked together: a copy for another platform (a "Quest" variant) carries the same blueprint ID, and the SDK
+            // clears an ID its signed-in account does not own when a scene opens, so the ID alone can name the wrong copy.
+            bool hasId = !string.IsNullOrEmpty(blueprintId) && FindBlueprintId != null;
+            Func<GameObject, bool> idMatch = go => hasId && string.Equals(FindBlueprintId(go), blueprintId, StringComparison.Ordinal);
+            var matches = candidates.Where(go =>
+                idMatch(go) ||
+                (!string.IsNullOrEmpty(hierarchyPath) && string.Equals(HierarchyPath(go.transform), hierarchyPath, StringComparison.Ordinal)) ||
+                (!string.IsNullOrEmpty(fallbackName) && string.Equals(go.name, fallbackName, StringComparison.OrdinalIgnoreCase) && go.GetComponentInChildren<Animator>(true) != null)).ToList();
+            if (matches.Count > 0)
             {
-                var byId = candidates.Where(go => string.Equals(FindBlueprintId(go), blueprintId, StringComparison.Ordinal)).ToList();
-                if (byId.Count > 0)
-                {
-                    return PickBest(byId, normalizedScene, hierarchyPath, fallbackName);
-                }
-            }
-
-            // 2. Match by exact hierarchy path.
-            if (!string.IsNullOrEmpty(hierarchyPath))
-            {
-                var byPath = candidates.Where(go => string.Equals(HierarchyPath(go.transform), hierarchyPath, StringComparison.Ordinal)).ToList();
-                if (byPath.Count > 0)
-                {
-                    return PickBest(byPath, normalizedScene, hierarchyPath, fallbackName);
-                }
-            }
-
-            // 3. Fallback: match by name among objects with an Animator.
-            if (!string.IsNullOrEmpty(fallbackName))
-            {
-                var byName = candidates.Where(go => string.Equals(go.name, fallbackName, StringComparison.OrdinalIgnoreCase) && go.GetComponentInChildren<Animator>(true) != null).ToList();
-                if (byName.Count > 0)
-                {
-                    return PickBest(byName, normalizedScene, hierarchyPath, fallbackName);
-                }
+                return PickBest(matches, normalizedScene, hierarchyPath, fallbackName, idMatch);
             }
 
             error = "Could not find this avatar in " + (string.IsNullOrEmpty(normalizedScene) ? "the loaded scenes" : normalizedScene) + ".";
             return null;
         }
 
-        private static GameObject PickBest(List<GameObject> matches, string scene, string path, string name)
+        /// <summary>The avatar N4N0 means among <paramref name="matches"/>: in its scene, at the path N4N0 read from that scene,
+        /// then by blueprint ID, then by name, then the one that is shown.</summary>
+        internal static GameObject PickBest(List<GameObject> matches, string scene, string path, string name, Func<GameObject, bool> idMatch)
         {
             return matches
                 .OrderByDescending(go => !string.IsNullOrEmpty(scene) && string.Equals(go.scene.path.Replace('\\', '/'), scene, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(go => !string.IsNullOrEmpty(path) && string.Equals(HierarchyPath(go.transform), path, StringComparison.Ordinal))
+                .ThenByDescending(go => idMatch != null && idMatch(go))
                 .ThenByDescending(go => !string.IsNullOrEmpty(name) && string.Equals(go.name, name, StringComparison.Ordinal))
                 .ThenByDescending(go => go.activeInHierarchy)
                 .First();

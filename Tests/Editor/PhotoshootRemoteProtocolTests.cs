@@ -92,5 +92,27 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.That(restoredDto.refSheetOpen, Is.True);
             Assert.That(restoredDto.refSheetSideFacesRight, Is.True);
         }
+
+        [Test]
+        public void TheAvatarAtItsPathWinsOverAnotherCopyWithItsBlueprintId()
+        {
+            // A Quest copy keeps the blueprint ID; once the SDK clears the ID of the PC copy, the ID alone names the wrong one.
+            var pc = new GameObject("Low Poly Rex");
+            var quest = new GameObject("Low Poly Rex Quest");
+            try
+            {
+                quest.SetActive(false);
+                var matches = new System.Collections.Generic.List<GameObject> { quest, pc };
+                Func<GameObject, bool> idMatch = go => go == quest;
+                Assert.That(PhotoshootRemote.PickBest(matches, "", "Low Poly Rex", "Low Poly Rex", idMatch), Is.SameAs(pc));
+                // Without a path, the ID still decides.
+                Assert.That(PhotoshootRemote.PickBest(matches, "", "", "", idMatch), Is.SameAs(quest));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(pc);
+                UnityEngine.Object.DestroyImmediate(quest);
+            }
+        }
     }
 }
