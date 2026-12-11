@@ -98,7 +98,12 @@ public sealed class StudioBuildCopiesTests
     [Test]
     public void APlayerNamesThingsAsTheEditorDoes()
     {
-        foreach (string name in new[] { "bow", "hands_on_hips", "VictorySign", "m_lookAt", "kHello", "peace2", "TPose", "UIScale" })
-            Assert.AreEqual(UnityEditor.ObjectNames.NicifyVariableName(name), PhotoshootAssets.NicifyLikeTheEditor(name), name);
+        var differ = new System.Collections.Generic.List<string>();
+        foreach (string name in new[] { "bow", "hands_on_hips", "VictorySign", "m_lookAt", "kHello", "peace2", "TPose", "UIScale", "_private", "a_B", "Hand_On_Hip", "pose_2", "x1y2", "ABCdef", "Inter-Regular", "Noto Sans JP", "wave hello", "m_", "k", "__x", "OK_go" })
+        {
+            string editor = UnityEditor.ObjectNames.NicifyVariableName(name), player = PhotoshootAssets.NicifyLikeTheEditor(name);
+            if (editor != player) differ.Add($"'{name}': editor '{editor}', player '{player}'");
+        }
+        Assert.IsEmpty(differ, string.Join("; ", differ));
     }
 }

@@ -172,19 +172,16 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         internal static string NicifyLikeTheEditor(string name)
         {
             if (string.IsNullOrEmpty(name)) return name ?? "";
+            // As Unity's ObjectNames.NicifyVariableName (measured against it: StudioBuildCopiesTests): one leading "m_", "k" or
+            // "_" goes, underscores inside the name stay as they are, a space goes before a capital or a number that follows a letter.
             int start = 0;
             if (name.StartsWith("m_", StringComparison.Ordinal)) start = 2;
             else if (name.Length > 1 && name[0] == 'k' && char.IsUpper(name[1])) start = 1;
-            while (start < name.Length && name[start] == '_') start++;
+            else if (name[0] == '_') start = 1;
             var sb = new System.Text.StringBuilder(name.Length + 8);
             for (int i = start; i < name.Length; i++)
             {
                 char c = name[i];
-                if (c == '_')
-                {
-                    if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
-                    continue;
-                }
                 if (sb.Length > 0 && char.IsUpper(c))
                 {
                     char before = name[i - 1];

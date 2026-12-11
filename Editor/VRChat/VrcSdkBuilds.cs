@@ -115,6 +115,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
             AssemblyReloadEvents.beforeAssemblyReload -= Detach;
             AssemblyReloadEvents.beforeAssemblyReload += Detach;
             EditorApplication.delayCall += TryAttach;
+            EditorApplication.update -= Watch;
+            EditorApplication.update += Watch;
+        }
+
+        private static double nextLook;
+
+        /// <summary>
+        /// A panel open with no builder followed is looked at again once a second. The panel restored with the editor's layout
+        /// enables before this class loads, and its builder is not there yet at the first <c>delayCall</c>: without this look no
+        /// build of that session was followed (batch 1211, a real Build &amp; Test with the panel docked: nothing kept).
+        /// </summary>
+        private static void Watch()
+        {
+            if (attached != null || VRCSdkControlPanel.window == null) return;
+            double now = EditorApplication.timeSinceStartup;
+            if (now < nextLook) return;
+            nextLook = now + 1;
+            TryAttach();
         }
 
         private static void OnPanelEnable(object sender, EventArgs args)
