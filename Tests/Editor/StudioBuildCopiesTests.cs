@@ -54,6 +54,27 @@ public sealed class StudioBuildCopiesTests
     }
 
     [Test]
+    public void EachSourceIsKeptWithItsContentsHash()
+    {
+        // Unity saves some assets again after a build with the same bytes: N4N0 compares their content, not only their time.
+        string scene = Bundle("Avatar.unity", "scene text"), large = Bundle("Big.asset", "0123456789");
+        var build = Build(Bundle("a.vrca", "first build"), "avtr_1111");
+        build.Sources = new List<StudioBuildCopies.Source>
+        {
+            new StudioBuildCopies.Source { path = "Assets/Avatar.unity", full = scene.Replace('\\', '/'), bytes = 10, modified = 1700000000000 },
+            new StudioBuildCopies.Source { path = "Assets/Gone.mat", full = Path.Combine(project, "Gone.mat"), bytes = 3, modified = 1700000000000 },
+            new StudioBuildCopies.Source { path = "Assets/Big.asset", full = large, bytes = StudioBuildCopies.MaxHashedBytes + 1, modified = 1700000000000 },
+        };
+        StudioBuildCopies.Keep(project, build, background: false).Wait();
+        var sources = StudioBuildCopies.Read(StudioBuildCopies.Folder(project))[0].entry.sources;
+        Assert.AreEqual("9a2fc9f2e93c2c3bd1d4bb4ba2d7bd78cae3f84ee3bd8fbd73ae6ab1fbcd8e04".Length, sources[0].sha256.Length);
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            Assert.AreEqual(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(scene))).Replace("-", "").ToLowerInvariant(), sources[0].sha256);
+        Assert.AreEqual("", sources[1].sha256, "a file gone since has no hash");
+        Assert.AreEqual("", sources[2].sha256, "a large file is compared by size and time only");
+    }
+
+    [Test]
     public void OnlyTheNewestBuildOfEachAvatarAndPlatformIsKept()
     {
         var t = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);

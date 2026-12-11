@@ -34,7 +34,15 @@ namespace Orbiters.Toolkit.Editor.Studio
             public long bytes;
             /// <summary>Last written, Unix milliseconds (UTC).</summary>
             public long modified;
+            /// <summary>
+            /// Its SHA-256 (empty above <see cref="MaxHashedBytes"/>). Unity saves some assets again after a build with the same
+            /// bytes (the N4N0 kit's meshes and pictures): only their time changes, and the content says they did not.
+            /// </summary>
+            public string sha256 = "";
         }
+
+        /// <summary>Sources larger than this are compared by size and time only.</summary>
+        public const long MaxHashedBytes = 64L << 20;
 
         /// <summary>What a kept build is: the <c>.json</c> beside its bundle.</summary>
         [Serializable]
@@ -100,6 +108,7 @@ namespace Orbiters.Toolkit.Editor.Studio
             string source = build.BundlePath;
             void Work()
             {
+                foreach (var file in entry.sources) file.sha256 = HashOf(file);
                 Directory.CreateDirectory(folder);
                 string bundle = Path.Combine(folder, entry.bundle);
                 string json = Path.Combine(folder, key + ".json");
@@ -235,6 +244,25 @@ namespace Orbiters.Toolkit.Editor.Studio
                 });
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException) { }
+        }
+
+        /// <summary>The SHA-256 of a source still of the size it was recorded with (empty when too large, changed or unreadable).</summary>
+        internal static string HashOf(Source file)
+        {
+            if (file == null || file.bytes > MaxHashedBytes || string.IsNullOrEmpty(file.full)) return "";
+            try
+            {
+                using (var input = new FileStream(file.full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var sha = SHA256.Create())
+                {
+                    if (input.Length != file.bytes) return "";
+                    return Hex(sha.ComputeHash(input));
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                return "";
+            }
         }
 
         private static string FullPath(string assetPath)
