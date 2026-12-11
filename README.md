@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.16 — 2026-12-11
+
+- **Thumbnails without opening Unity.** Each successful avatar build is kept in the project, so Orbiters - N4N0 can
+  show the avatar in its thumbnail studio in about a second, with the project closed.
+- **Builds are followed** when the VRChat SDK panel was already open as Unity started.
+- **Faster studio.** Card pictures Orbiters - N4N0 already has are no longer rendered again.
+
 ## 0.5.15 — 2026-12-10
 
 - **Avatar thumbnails from Orbiters - N4N0.** The app's thumbnail studio takes an avatar's picture through this project:
