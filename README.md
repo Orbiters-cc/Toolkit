@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.17 — 2026-12-12
+
+- **N4N0's options can be changed again** on an N4N0 placed with a thumbnail size that is no longer offered.
+- Error reports no longer include Unity's own warnings about your assets (an FBX import, another tool's animator
+  controller) as errors of Orbiters' tools; they only give context to a later report.
+- No more warnings about an obsolete VRChat SDK call on recent SDKs.
+
 ## 0.5.16 — 2026-12-11
 
 - **Thumbnails without opening Unity.** Each successful avatar build is kept in the project, so Orbiters - N4N0 can
