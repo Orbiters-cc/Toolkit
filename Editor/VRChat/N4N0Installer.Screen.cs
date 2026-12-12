@@ -80,9 +80,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// out, Stop; More with its card among seven (page 39). 15 the 3D picture page with its two pictures as buttons (page 40):
         /// 3D picture of people and 3D picture of the world where versions 12 to 14 have one Take and a line that changes it.
         /// 16 the contact room, Stay here and the screen's place synced. 17 (<see cref="ScreenWithoutBot"/>) the menu without
-        /// the bot: N4N0/Visible hides the bot alone, the screen opens and presses with it hidden; no new page.
+        /// the bot: N4N0/Visible hides the bot alone, the screen opens and presses with it hidden; no new page. 18
+        /// (<see cref="ScreenPackedLayout"/>) the smaller synced set: State and the light's colour on 3 bits each, the
+        /// screen's place and size for everyone else through the text channel; no new page.
         /// </summary>
-        public const int ScreenVersion = ScreenWithoutBot;
+        public const int ScreenVersion = ScreenPackedLayout;
         /// <summary>
         /// The first screen version whose menu shows without the bot: Show N4N0 (<see cref="Visible"/>) off hides N4N0 on its
         /// tether, its beams and its speech panel, and the screen still opens where it always does, before the eyes, with its
@@ -590,7 +592,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             RoomController(controller);
             WorldAnchorController(controller, parameters);
             GazeDotLayer(controller);
-            PlacementController(controller, parameters);
+            PlacementController(controller, parameters, textSync);
             PointingController(controller, parameters);
             CardController(controller, parameters, textSync, thumbnailBytes);
             PictureController(controller, parameters, textSync, thumbnailBytes);

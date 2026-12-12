@@ -30,7 +30,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// <see cref="ScreenHeldRight"/>; unfreezing measures where it is from that frame). Three synced bools say so, so
     /// everyone sees it where its owner does (a little later); the owner's animator alone decides them, from a local
     /// contact: the screen's middle within a cone of four spheres along the line of sight (<see cref="ScreenInView"/>).
-    /// Its size is a synced float Orbiters - N4N0 sets (<see cref="ScreenSize"/>).
+    /// Its size is a float Orbiters - N4N0 sets (<see cref="ScreenSize"/>). From screen version <see cref="ScreenPackedLayout"/>
+    /// everyone else learns the size, and where the screen rests from its owner's eyes, from a block of the text channel
+    /// (<see cref="PlacePointers"/>) rather than from five synced parameters.
     /// </para>
     /// </summary>
     public static partial class N4N0Installer
@@ -58,6 +60,23 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// sight kept level), over <see cref="SyncedPlaceRange"/>; on <see cref="ScreenSettle"/> everyone else's screen goes there.
         /// </summary>
         public const string ScreenPlaceX = "N4N0/Screen/PlaceX", ScreenPlaceY = "N4N0/Screen/PlaceY", ScreenPlaceZ = "N4N0/Screen/PlaceZ", ScreenSettle = "N4N0/Screen/Settle";
+        /// <summary>
+        /// Screen version 18: what everyone else's animator took from the place block (animated animator parameters, never
+        /// avatar ones): the place from the eyes, the size, and whether the block says to settle there.
+        /// </summary>
+        internal const string SeenX = "N4N0/Screen/SeenX", SeenY = "N4N0/Screen/SeenY", SeenZ = "N4N0/Screen/SeenZ", SeenSize = "N4N0/Screen/SeenSize", SeenSettle = "N4N0/Screen/SeenSettle";
+        // 1 while the place block's values are being taken (everyone else's animator), the block's own animator parameter.
+        internal const string PlaceTake = "N4N0/Screen/PlaceTake";
+        /// <summary>
+        /// The text channel's pointers of the place block (screen version 18), its values right, up, ahead (as
+        /// <see cref="SyncedPlaceRange"/> over 127) and the size (0 to 127 for 0 to 1): the first pointer only says where,
+        /// the second says where and to settle there. Below the full pictures' pointers with 8 or 16 values; with 4 (no full
+        /// pictures, the card without its picture) the last two pointers before the card's clear.
+        /// </summary>
+        public static (int quiet, int settle) PlacePointers(int textSync) => textSync >= 8 ? (186, 187) : (250, 251);
+        // How long everyone else's animator waits on a place pointer before taking its values (they arrive a little after
+        // it), and takes them before it settles there.
+        internal const float PlaceWait = .1f;
         /// <summary>The handle's grab (VRChat adds <c>_IsGrabbed</c>) and which hand is at it (local contacts).</summary>
         public const string ScreenGrab = "N4N0/Screen/Grab", ScreenHandL = "N4N0/Screen/HandL", ScreenHandR = "N4N0/Screen/HandR";
         /// <summary>The view cone's contact tag: only the screen's middle takes it.</summary>
@@ -227,12 +246,15 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// (its owner's, from the view contact), its owner's hold on the handle, its size and the handle shown to its owner
         /// while it is open.
         /// </summary>
-        private static void PlacementController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters)
+        private static void PlacementController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters, int textSync)
         {
-            foreach (var name in new[] { ScreenPlaced, ScreenHeldLeft, ScreenHeldRight, ScreenInView, ScreenGrab + "_IsGrabbed", ScreenHandL, ScreenHandR, ScreenPinned, ScreenBusy, ScreenSettle })
+            foreach (var name in new[] { ScreenPlaced, ScreenHeldLeft, ScreenHeldRight, ScreenInView, ScreenGrab + "_IsGrabbed", ScreenHandL, ScreenHandR, ScreenPinned, ScreenBusy })
                 controller.AddParameter(name, AnimatorControllerParameterType.Bool);
             foreach (var (name, value) in SyncedPlaceDefaults) controller.AddParameter(new AnimatorControllerParameter { name = name, type = AnimatorControllerParameterType.Float, defaultFloat = value });
             controller.AddParameter(new AnimatorControllerParameter { name = ScreenSize, type = AnimatorControllerParameterType.Float, defaultFloat = DefaultScreenSize });
+            controller.AddParameter(new AnimatorControllerParameter { name = SeenSize, type = AnimatorControllerParameterType.Float, defaultFloat = DefaultScreenSize });
+            controller.AddParameter(SeenSettle, AnimatorControllerParameterType.Float);
+            controller.AddParameter(PlaceTake, AnimatorControllerParameterType.Float);
             foreach (var gesture in new[] { "GestureLeft", "GestureRight" })
                 if (!controller.parameters.Any(p => p.name == gesture)) controller.AddParameter(gesture, AnimatorControllerParameterType.Int);
             PlaceLayer(controller);
@@ -240,15 +262,15 @@ namespace Orbiters.Toolkit.Editor.VRChat
             HandleGripLayer(controller);
             SizeLayer(controller);
             SyncedPlaceLayer(controller);
+            PlaceBlockLayers(controller, textSync);
             HandleLayer(controller);
             parameters.Add(Parameter(ScreenPlaced));
             parameters.Add(Parameter(ScreenPinned, synced: false, saved: true));
             parameters.Add(Parameter(ScreenBusy, synced: false));
-            parameters.Add(Parameter(ScreenSettle));
-            foreach (var (name, value) in SyncedPlaceDefaults) parameters.Add(Parameter(name, type: VRCExpressionParameters.ValueType.Float, defaultValue: value));
             parameters.Add(Parameter(ScreenHeldLeft));
             parameters.Add(Parameter(ScreenHeldRight));
-            parameters.Add(Parameter(ScreenSize, type: VRCExpressionParameters.ValueType.Float, defaultValue: DefaultScreenSize));
+            // Its owner's size, set over OSC: local from screen version 18 (everyone else's comes with the place block).
+            parameters.Add(Parameter(ScreenSize, synced: false, type: VRCExpressionParameters.ValueType.Float, defaultValue: DefaultScreenSize));
         }
 
         /// <summary>
@@ -296,8 +318,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Transition(waiting, placed, isPlaced);
             Exit(waiting, glide, notPlaced);
             var remote = ("IsLocal", AnimatorConditionMode.IfNot, 0f);
-            var settle = (ScreenSettle, AnimatorConditionMode.If, 0f);
-            var noSettle = (ScreenSettle, AnimatorConditionMode.IfNot, 0f);
+            var settle = (SeenSettle, AnimatorConditionMode.Greater, .5f);
+            var noSettle = (SeenSettle, AnimatorConditionMode.Less, .5f);
             Transition(placed, aiming, remote, settle, isPlaced);
             Exit(aiming, settling);
             Exit(settling, settled);
@@ -473,42 +495,117 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
         }
 
-        /// <summary>The screen's size from <see cref="ScreenSize"/>, on every client (it is synced).</summary>
+        /// <summary>
+        /// The screen's size: its owner's from <see cref="ScreenSize"/> (Orbiters - N4N0 sets it), everyone else's from the
+        /// place block (<see cref="SeenSize"/>).
+        /// </summary>
         private static void SizeLayer(AnimatorController controller)
         {
             var machine = Layer(controller, "Screen size");
-            var size = new BlendTree { name = "Screen size", blendType = BlendTreeType.Simple1D, blendParameter = ScreenSize, useAutomaticThresholds = false };
-            foreach (var (at, scale) in new[] { (0f, SmallestScreen), (1f, LargestScreen) })
+            var clips = new[] { (0f, SmallestScreen), (1f, LargestScreen) }.Select(end =>
             {
-                var clip = new AnimationClip { name = "Screen size " + scale };
+                var clip = new AnimationClip { name = "Screen size " + end.Item2 };
                 foreach (var axis in new[] { "x", "y", "z" })
                 {
-                    Curve(clip, ScreenObject, typeof(Transform), "m_LocalScale." + axis, scale);
-                    Curve(clip, RoomScreen, typeof(Transform), "m_LocalScale." + axis, scale);
+                    Curve(clip, ScreenObject, typeof(Transform), "m_LocalScale." + axis, end.Item2);
+                    Curve(clip, RoomScreen, typeof(Transform), "m_LocalScale." + axis, end.Item2);
                 }
-                size.AddChild(clip, at);
+                return (end.Item1, clip);
+            }).ToList();
+            AnimatorState Sized(string name, string parameter)
+            {
+                var size = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = parameter, useAutomaticThresholds = false };
+                foreach (var (at, clip) in clips) size.AddChild(clip, at);
+                var state = HeldPropRig.State(controller, machine, name, size);
+                state.writeDefaultValues = true;
+                return state;
             }
-            var state = HeldPropRig.State(controller, machine, "Size", size);
-            state.writeDefaultValues = true;
-            machine.defaultState = state;
+            var others = Sized("Size", SeenSize);
+            var owner = Sized("Owner's size", ScreenSize);
+            machine.defaultState = others;
+            Transition(others, owner, ("IsLocal", AnimatorConditionMode.If, 0));
+            Transition(owner, others, ("IsLocal", AnimatorConditionMode.IfNot, 0));
         }
 
         // The floats at the screen's own home, so that a screen that has heard nothing yet is before the eyes.
         private static readonly (string name, float value)[] SyncedPlaceDefaults =
         {
-            (ScreenPlaceX, 0), (ScreenPlaceY, 0), (ScreenPlaceZ, ScreenHomeFromEyes.z / SyncedPlaceRange),
+            (SeenX, 0), (SeenY, 0), (SeenZ, ScreenHomeFromEyes.z / SyncedPlaceRange),
         };
 
         /// <summary>
-        /// The synced place from the three floats, on every client (a direct blend tree of one tree per axis: no layer per axis).
-        /// Only everyone else's screen goes there, on <see cref="ScreenSettle"/> (<see cref="PlaceLayer"/>).
+        /// Everyone else's place block (screen version 18). One layer says where the text channel's pointer stands: on a
+        /// place pointer (<see cref="PlacePointers"/>), after <see cref="PlaceWait"/> (the values arrive a little after their
+        /// pointer) the values are taken (<see cref="PlaceTake"/>), and on the settling pointer, <see cref="PlaceWait"/>
+        /// later still, <see cref="SeenSettle"/> is on until the pointer moves on. Another keeps what was taken every update
+        /// (each float keeps itself, Write Defaults on or off), or takes the values while <see cref="PlaceTake"/> is on: the
+        /// text's late values, which never carry the next block's bytes. Its owner's client takes nothing: its size is its
+        /// own parameter.
+        /// </summary>
+        private static void PlaceBlockLayers(AnimatorController controller, int textSync)
+        {
+            var (quiet, settles) = PlacePointers(textSync);
+            var machine = Layer(controller, "Screen place block");
+            AnimationClip Gate(string name, float take, float settle, float length)
+            {
+                var clip = Hidden(new AnimationClip { name = name });
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), PlaceTake), AnimationCurve.Constant(0, length, take));
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), SeenSettle), AnimationCurve.Constant(0, length, settle));
+                return clip;
+            }
+            var none = HeldPropRig.State(controller, machine, "None", Gate("Place block none", 0, 0, .2f));
+            machine.defaultState = none;
+            var others = ("IsLocal", AnimatorConditionMode.IfNot, 0f);
+            foreach (var (pointer, settling) in new[] { (quiet, false), (settles, true) })
+            {
+                string what = settling ? "settle" : "place";
+                var at = (TextPointer, AnimatorConditionMode.Equals, (float)pointer);
+                var away = (TextPointer, AnimatorConditionMode.NotEqual, (float)pointer);
+                var wait = HeldPropRig.State(controller, machine, "Wait " + what, Gate("Place block wait " + what, 0, 0, PlaceWait));
+                var take = HeldPropRig.State(controller, machine, "Take " + what, Gate("Place block take " + what, 1, 0, PlaceWait));
+                Transition(none, wait, others, at);
+                Exit(wait, take, at);
+                Transition(wait, none, away);
+                Transition(take, none, away);
+                if (settling)
+                {
+                    var settle = HeldPropRig.State(controller, machine, "Settle", Gate("Place block settle", 1, 1, PlaceWait));
+                    Exit(take, settle, at);
+                    Transition(settle, none, away);
+                    settle.writeDefaultValues = true;
+                }
+                wait.writeDefaultValues = true; take.writeDefaultValues = true;
+            }
+            none.writeDefaultValues = true;
+
+            var seen = Layer(controller, "Screen place seen");
+            var tree = Hidden(new BlendTree { name = "Screen place seen", blendType = BlendTreeType.Direct });
+            var children = new List<ChildMotion>();
+            foreach (var (parameter, value) in new[] { (SeenX, 0), (SeenY, 1), (SeenZ, 2), (SeenSize, 3) })
+            {
+                var keep = Copy(parameter + " keeps", parameter, Clip(parameter, -1), Clip(parameter, 1));
+                var takes = Copy(parameter + " takes", TextLate(value, ValueLag), Clip(parameter, -1), Clip(parameter, 1));
+                var either = Hidden(new BlendTree { name = parameter, blendType = BlendTreeType.Simple1D, blendParameter = PlaceTake, useAutomaticThresholds = false });
+                either.AddChild(keep, 0);
+                either.AddChild(takes, 1);
+                children.Add(new ChildMotion { motion = either, directBlendParameter = One, timeScale = 1 });
+            }
+            tree.children = children.ToArray();
+            var state = HeldPropRig.State(controller, seen, "Seen", tree);
+            state.writeDefaultValues = true;
+            seen.defaultState = state;
+        }
+
+        /// <summary>
+        /// The place from the eyes everyone else took from the place block, on every client (a direct blend tree of one tree
+        /// per axis: no layer per axis). Only everyone else's screen goes there, on <see cref="SeenSettle"/> (<see cref="PlaceLayer"/>).
         /// </summary>
         private static void SyncedPlaceLayer(AnimatorController controller)
         {
             var machine = Layer(controller, "Screen synced place");
             var all = Hidden(new BlendTree { name = "Screen synced place", blendType = BlendTreeType.Direct });
             var children = new List<ChildMotion>();
-            foreach (var (parameter, axis) in new[] { (ScreenPlaceX, "x"), (ScreenPlaceY, "y"), (ScreenPlaceZ, "z") })
+            foreach (var (parameter, axis) in new[] { (SeenX, "x"), (SeenY, "y"), (SeenZ, "z") })
             {
                 var tree = Hidden(new BlendTree { name = "Screen synced " + axis, blendType = BlendTreeType.Simple1D, blendParameter = parameter, useAutomaticThresholds = false });
                 foreach (float end in new[] { -1f, 1f })

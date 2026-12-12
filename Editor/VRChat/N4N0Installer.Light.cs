@@ -15,7 +15,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// N4N0's light (Orbiters contracts' Docs/n4n0.md, the Light option on N4N0's card): N4N0 becomes a light, for a
     /// dark world or a photo. A point light under N4N0, without shadows, lit in one of eight colours at a brightness
     /// from 0 to 1; N4N0's patterns take the light's colour. Stay there leaves N4N0 (and its light) where it is in the
-    /// world, a steady light, until turned off. Everyone around sees it (18 synced bits). Orbiters - N4N0 sets it from
+    /// world, a steady light, until turned off. Everyone around sees it (13 synced bits). Orbiters - N4N0 sets it from
     /// N4N0's menu, and N4N0 › Light in the expressions menu does too.
     /// </summary>
     public static partial class N4N0Installer
@@ -109,7 +109,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
 
             parameters.Add(Parameter(Light));
-            parameters.Add(Parameter(LightColor, type: VRCExpressionParameters.ValueType.Int, saved: true));
+            // The colour stays saved, local from screen version 18: its 3 bits are synced in its place (PackedLayers).
+            parameters.Add(Parameter(LightColor, synced: false, type: VRCExpressionParameters.ValueType.Int, saved: true));
+            parameters.AddRange(PackedParameters(LightColor));
+            PackedLayers(controller, LightColor);
             parameters.Add(Parameter(LightLevel, type: VRCExpressionParameters.ValueType.Float, saved: true, defaultValue: LightLevelDefault));
             parameters.Add(Parameter(LightStay));
 

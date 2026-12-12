@@ -126,11 +126,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
             TextPanelLayer(controller, Layer(controller, "Text visible"));
             Blocks(controller, textSync);
             Text(controller, textSync);
+            // N4N0/State reaches everyone else on 3 synced bits (screen version 18).
+            PackedLayers(controller, State);
 
             var parameters = new List<VRCExpressionParameters.Parameter>
             {
                 Parameter(Visible, saved: true, defaultValue: 1),
-                Parameter(State, type: VRCExpressionParameters.ValueType.Int),
+                // Local from screen version 18: its 3 bits are synced in its place (PackedLayers), set by its owner's animator.
+                Parameter(State, synced: false, type: VRCExpressionParameters.ValueType.Int),
                 // Local, but expression parameters all the same: OSC reads and sets those only.
                 Parameter(Talk, synced: false),
                 Parameter(Touch, synced: false),
@@ -142,6 +145,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Parameter(CallGo, synced: false),
                 Parameter(CallEnd, synced: false),
                 Parameter(TextVisible),
+                Parameter(PackedBit(State, 0)),
+                Parameter(PackedBit(State, 1)),
+                Parameter(PackedBit(State, 2)),
                 Parameter(TextPointer, type: VRCExpressionParameters.ValueType.Int),
             };
             for (int i = 0; i < textSync; i++) parameters.Add(Parameter(TextSync(i), type: VRCExpressionParameters.ValueType.Float));

@@ -62,7 +62,7 @@ public class N4N0Tests
         var expected = new List<(string name, VRCExpressionParameters.ValueType type, bool synced, bool saved, float value)>
         {
             ("N4N0/Visible", VRCExpressionParameters.ValueType.Bool, true, true, 1),
-            ("N4N0/State", VRCExpressionParameters.ValueType.Int, true, false, 0),
+            ("N4N0/State", VRCExpressionParameters.ValueType.Int, false, false, 0),
             ("N4N0/Talk", VRCExpressionParameters.ValueType.Bool, false, false, 0),
             ("N4N0/Touch", VRCExpressionParameters.ValueType.Bool, false, false, 0),
             ("N4N0/Photo3DPeople", VRCExpressionParameters.ValueType.Bool, false, false, 0),
@@ -73,6 +73,9 @@ public class N4N0Tests
             ("N4N0/Call/Go", VRCExpressionParameters.ValueType.Bool, false, false, 0),
             ("N4N0/Call/End", VRCExpressionParameters.ValueType.Bool, false, false, 0),
             ("N4N0/Text/Visible", VRCExpressionParameters.ValueType.Bool, true, false, 0),
+            ("N4N0/StateBit0", VRCExpressionParameters.ValueType.Bool, true, false, 0),
+            ("N4N0/StateBit1", VRCExpressionParameters.ValueType.Bool, true, false, 0),
+            ("N4N0/StateBit2", VRCExpressionParameters.ValueType.Bool, true, false, 0),
             ("N4N0/Text/Pointer", VRCExpressionParameters.ValueType.Int, true, false, 0),
         };
         for (int i = 0; i < 8; i++) expected.Add(("N4N0/Text/Sync" + i, VRCExpressionParameters.ValueType.Float, true, false, 0));
@@ -86,7 +89,8 @@ public class N4N0Tests
                                                                       p.name == AvatarGunInstaller.Hit),
             "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), " +
             "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the avatar gun receiver's (AvatarGunTests)");
-        Assert.AreEqual(1 + 8 + 1 + 8 + 8 * 8 + 3 + 8 + 3 + 25, parameters.CalcTotalCost(), "Synced bits: 1 + 8 + 1 + 8 + 8·N, the screen's 3 + 8, the card's 3, the screen's place 24 + 1");
+        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3, parameters.CalcTotalCost(), "Synced bits (screen version 18): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3");
+        Assert.AreEqual(N4N0Installer.Bits(8), parameters.CalcTotalCost(), "what N4N0's card says");
 
         // Global in the Full Controller, so VRCFury keeps the names OSC looks for; its own parameters are renamed as usual.
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
@@ -157,7 +161,8 @@ public class N4N0Tests
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         N4N0Installer.CreatePrefab(folder, sync);
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
-        Assert.AreEqual(1 + 8 + 1 + 8 + 8 * sync + 3 + 8 + 3 + 25, parameters.CalcTotalCost());
+        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * sync + 3 + 3, parameters.CalcTotalCost());
+        Assert.AreEqual(N4N0Installer.Bits(sync), parameters.CalcTotalCost());
         Assert.AreEqual(sync, parameters.parameters.Count(p => p.name.StartsWith(N4N0Installer.TextSyncPrefix, StringComparison.Ordinal)));
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
         var blocks = controller.layers.Single(l => l.name == "Text block").stateMachine.states.Count(s => s.state.name.StartsWith("Block "));
@@ -509,10 +514,11 @@ public class N4N0Tests
         Assert.AreEqual((N4N0Installer.ViewTag, true, false), (view.collisionTags.Single(), view.allowSelf, view.allowOthers), "The middle: in its owner's sight or not");
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
         var screenParameters = parameters.parameters.Where(p => p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal)).ToList();
-        Assert.AreEqual(1 + 1 + 1 + 1 + 1 + N4N0Installer.ScreenLocalValues + 4 + 4 + 4 + 8 + 8 + 4 + 2 + 4, screenParameters.Count,
-            "Open, Replace, ThumbnailBytes, Version, the pointer, 16 values, 4 each for the eyes and the gaze, Placed, HeldLeft, HeldRight, Size, the fingertips' and aims' 8 each, everyone else's 4");
-        CollectionAssert.AreEquivalent(new[] { N4N0Installer.ScreenPlaced, N4N0Installer.ScreenHeldLeft, N4N0Installer.ScreenHeldRight, N4N0Installer.ScreenSize, N4N0Installer.ScreenPlaceX, N4N0Installer.ScreenPlaceY, N4N0Installer.ScreenPlaceZ, N4N0Installer.ScreenSettle },
-            screenParameters.Where(p => p.networkSynced).Select(p => p.name), "Only where it is and its size are synced");
+        Assert.AreEqual(1 + 1 + 1 + 1 + 1 + N4N0Installer.ScreenLocalValues + 4 + 4 + 4 + 8 + 8 + 4 + 2, screenParameters.Count,
+            "Open, Replace, ThumbnailBytes, Version, the pointer, 16 values, 4 each for the eyes and the gaze, Placed, HeldLeft, HeldRight, Size, the fingertips' and aims' 8 each, everyone else's 4, Pinned, Busy");
+        CollectionAssert.AreEquivalent(new[] { N4N0Installer.ScreenPlaced, N4N0Installer.ScreenHeldLeft, N4N0Installer.ScreenHeldRight },
+            screenParameters.Where(p => p.networkSynced).Select(p => p.name), "Only whether it stays and who holds it are synced: its place and size go through the text channel");
+        Assert.IsFalse(screenParameters.Any(p => p.name == N4N0Installer.ScreenSettle || p.name == N4N0Installer.ScreenPlaceX), "No place floats, no Settle (screen version 18)");
         var pinned = screenParameters.Single(p => p.name == N4N0Installer.ScreenPinned);
         Assert.AreEqual((false, true, VRCExpressionParameters.ValueType.Bool), (pinned.networkSynced, pinned.saved, pinned.valueType), "Stay here: its owner's choice, kept");
         var size = screenParameters.Single(p => p.name == N4N0Installer.ScreenSize);
@@ -1438,11 +1444,15 @@ public class N4N0Tests
         CollectionAssert.AreEqual(new[]
         {
             (N4N0Installer.Light, VRCExpressionParameters.ValueType.Bool, true, false, 0f),
-            (N4N0Installer.LightColor, VRCExpressionParameters.ValueType.Int, true, true, 0f),
+            (N4N0Installer.LightColor, VRCExpressionParameters.ValueType.Int, false, true, 0f),
+            ("N4N0/Light/ColorBit0", VRCExpressionParameters.ValueType.Bool, true, false, 0f),
+            ("N4N0/Light/ColorBit1", VRCExpressionParameters.ValueType.Bool, true, false, 0f),
+            ("N4N0/Light/ColorBit2", VRCExpressionParameters.ValueType.Bool, true, false, 0f),
             (N4N0Installer.LightLevel, VRCExpressionParameters.ValueType.Float, true, true, N4N0Installer.LightLevelDefault),
             (N4N0Installer.LightStay, VRCExpressionParameters.ValueType.Bool, true, false, 0f),
         }, own);
-        Assert.AreEqual(1 + 8 + 1 + 8 + 8 * 8 + 3 + 8 + 3 + 25 + 1 + 8 + 8 + 1, parameters.CalcTotalCost(), "18 synced bits more");
+        Assert.AreEqual(N4N0Installer.Bits(8) + 1 + 3 + 8 + 1, parameters.CalcTotalCost(), "13 synced bits more");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits, parameters.CalcTotalCost());
         Assert.IsTrue(VrcFury.IsGlobalParameter(VrcFury.Features(placed).Single(f => f.kind == "FullController").feature, N4N0Installer.LightColor));
         var n4n0Menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(shared + "/Menu.asset").controls.Single().subMenu;
         var lightMenu = n4n0Menu.controls.Single(c => c.name == "More").subMenu.controls.Single(c => c.name == "Light").subMenu;
@@ -1515,7 +1525,7 @@ public class N4N0Tests
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(N4N0Installer.OptionsFolder + "Text slots 8 + screen in VR/Parameters.asset");
         var version = parameters.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter);
         Assert.AreEqual((VRCExpressionParameters.ValueType.Int, false, false, (float)N4N0Installer.ScreenVersion), (version.valueType, version.networkSynced, version.saved, version.defaultValue));
-        Assert.AreEqual(17, N4N0Installer.ScreenVersion);
+        Assert.AreEqual(18, N4N0Installer.ScreenVersion);
     }
 
     // The Action Menu has room for eight: the two 3D pictures cost one more place, so with both options Walk boost and Light
@@ -1733,7 +1743,7 @@ public class N4N0Tests
         var phone = Merged(Built(avatar, mobile: true));
         List<(string, VRCExpressionParameters.ValueType)> Synced(List<VRCExpressionParameters.Parameter> list) =>
             list.Where(p => p.networkSynced).Select(p => (p.name, p.valueType)).ToList();
-        Assert.AreEqual(1 + 8 + 1 + 8 + 8 * 8 + 3 + 8 + 3 + 25 + 1 + 8 + 8 + 1, pc.Where(p => p.networkSynced).Sum(p => p.valueType == VRCExpressionParameters.ValueType.Bool ? 1 : 8), "N4N0 with 8 text slots and its light");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits, pc.Where(p => p.networkSynced).Sum(p => p.valueType == VRCExpressionParameters.ValueType.Bool ? 1 : 8), "N4N0 with 8 text slots and its light");
         CollectionAssert.AreEqual(Synced(pc), Synced(phone));
         // The PC N4N0's parameters come first and whole; the mobile build adds its version, local.
         CollectionAssert.AreEqual(pc.Select(p => p.name), phone.Take(pc.Count).Select(p => p.name));

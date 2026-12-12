@@ -225,6 +225,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
             ModelStates(controller, "Mobile state", MobileBody, MobileFloat, MobileAnger);
             TintLayer(controller, "Mobile colour", MobileBody, MobileAnger);
             FacingLayer(controller, "Mobile face", MobileFace);
+            // The PC N4N0's synced bits carry State and the light's colour (screen version 18): everyone else's number from them.
+            PackedLayers(controller, State);
+            PackedLayers(controller, LightColor);
 
             var parameters = ScriptableObject.CreateInstance<VRCExpressionParameters>();
             parameters.parameters = new[] { Parameter(MobileVersionParameter, synced: false, type: VRCExpressionParameters.ValueType.Int, defaultValue: MobileVersion) };

@@ -28,12 +28,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
         public const string Menu = "N4N0/Menu";
         /// <summary>N4N0 › Call (local): the contacts on the panel, the chosen one, call or answer, decline or hang up.</summary>
         public const string CallMenu = "N4N0/Call/Menu", CallPick = "N4N0/Call/Pick", CallGo = "N4N0/Call/Go", CallEnd = "N4N0/Call/End";
-        /// <summary>The text slots a person picks between on N4N0's card: 4 costs 50 synced bits, 8 fills the panel twice as fast for 82.</summary>
+        /// <summary>The text slots a person picks between on N4N0's card: 4 costs 51 synced bits in all, 8 fills the panel twice as fast for 83.</summary>
         public static readonly IReadOnlyList<int> OfferedTextSync = new[] { 4, 8 };
         // The controller, parameters and menu of each choice of options, shared by every N4N0 switched to it (they name no
         // object of their own: their curves follow paths below N4N0).
-        // A new menu or parameters get a new folder: N4N0s switched earlier keep the files they use.
-        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 27/";
+        // A new menu or parameters get a new folder: N4N0s switched earlier keep the files they use. (Menu 28: screen version
+        // 18's synced bits; an avatar switched since gets the new layout at its next switch or install.)
+        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 28/";
 
         [InitializeOnLoadMethod]
         private static void RegisterN4N0Options() => AttachmentHooks.RegisterOptions(root => FindAll(root).SelectMany(n4n0 =>
@@ -114,7 +115,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 {
                     Label = "Light",
                     Tooltip = "N4N0 can become a light, for a dark world or a photo: on or off, eight colours and a brightness, from N4N0's menu " +
-                              "or N4N0 › Light in your menu, where Stay there leaves it as a steady light. Everyone around sees it. Costs 18 synced bits, and any light makes the avatar's PC " +
+                              "or N4N0 › Light in your menu, where Stay there leaves it as a steady light. Everyone around sees it. Costs 13 synced bits, and any light makes the avatar's PC " +
                               "performance rank Poor (Quest leaves it out).",
                     IsToggle = true,
                     Choices = new[] { "Off", "On" },
@@ -125,8 +126,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
             };
         }).ToList());
 
-        /// <summary>The synced bits N4N0 with <paramref name="textSync"/> text slots costs.</summary>
-        public static int Bits(int textSync) => 1 + 8 + 1 + 8 + 8 * textSync;
+        /// <summary>
+        /// The synced bits N4N0 with <paramref name="textSync"/> text slots costs (screen version 18): Visible, State's 3
+        /// bits, the text's Visible and Pointer and its values, the screen's Placed and hands, the card's Out and hands.
+        /// </summary>
+        public static int Bits(int textSync) => 1 + PackedBits + 1 + 8 + 8 * textSync + 3 + 3;
+
+        /// <summary>The synced bits of the Light option (On, the colour's 3 bits, Level, Stay there).</summary>
+        public const int LightBits = 1 + PackedBits + 8 + 1;
+
+        /// <summary>
+        /// The synced parameters kept free for the hand player (batch 1214's design, re-derived): open, and its owner's
+        /// latch (a hand at each handle, the hands crossed). Its mode and its size steps go through the text channel, as
+        /// the screen's place does. Not built yet: the budget test counts them so that nothing else takes their room.
+        /// </summary>
+        public static readonly IReadOnlyList<string> HandPlayerReserved = new[]
+        {
+            "N4N0/Player/Open", "N4N0/Player/HeldLeft", "N4N0/Player/HeldRight", "N4N0/Player/Crossed",
+        };
 
         // A full page is Cells / N blocks, one per 300 ms step (Docs/n4n0.md).
         private static int SecondsPerPanel(int textSync) => Mathf.CeilToInt(Cells / textSync * .3f);
