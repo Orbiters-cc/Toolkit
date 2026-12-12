@@ -351,9 +351,21 @@ namespace Orbiters.Toolkit.Editor
         public static string WithoutNames(string text, params string[] names) => WithoutNames(text, (IEnumerable<string>)names);
 
         /// <summary>Whether a Console entry with this stack trace would be reported as this tool's (whatever the settings).</summary>
-        public bool IsOwnLog(string stack, LogType type) =>
-            !IssueStackTrace.HasTestFrame(stack) && !IssueStackTrace.FromUnity(stack, type == LogType.Exception) &&
+        public bool IsOwnLog(string stack, LogType type) => IsOwnLog(null, stack, type);
+
+        /// <summary>Whether a Console entry with this message and stack trace would be reported as this tool's (whatever the settings).</summary>
+        public bool IsOwnLog(string message, string stack, LogType type) =>
+            !IssueStackTrace.HasTestFrame(stack) && !TrailOnly(message, stack, type) &&
             Owns(IssueStackTrace.Culprit(stack, type == LogType.Exception));
+
+        /// <summary>
+        /// Unity's own message made while a tool's code called Unity, that goes to the tool's trail rather than being a
+        /// report: its warnings and notes (an FBX import, an asset's validation), and its errors only when they describe the
+        /// person's asset (<see cref="IssueStackTrace.AboutTheAsset"/>). Its other errors mean the tool called Unity wrongly
+        /// and are the tool's reports; an exception always is.
+        /// </summary>
+        internal static bool TrailOnly(string message, string stack, LogType type) =>
+            IssueStackTrace.FromUnity(stack, type == LogType.Exception) && (LevelOf(type) < 3 || IssueStackTrace.AboutTheAsset(message));
 
         /// <summary>1 Info, 2 Warning, 3 Error and Assert, 4 Exception.</summary>
         public static int LevelOf(LogType type) =>
@@ -920,8 +932,9 @@ namespace Orbiters.Toolkit.Editor
             }
 
             // Unity's own message about the person's assets, made while a tool's code called Unity: in the tool's trail (it
-            // tells what happened before a report of its own), never a report of its own.
-            if (IssueStackTrace.FromUnity(stack, type == LogType.Exception))
+            // tells what happened before a report of its own), never a report of its own. Unity's errors about the call itself
+            // stay reports (TrailOnly).
+            if (OrbitersIssueReporter.TrailOnly(message, stack, type))
             {
                 owner.Note(message, type, now);
                 return;

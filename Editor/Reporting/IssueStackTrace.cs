@@ -148,6 +148,18 @@ namespace Orbiters.Toolkit.Editor
             return false;
         }
 
+        /// <summary>
+        /// Whether Unity's own error is about the content of the person's asset rather than how the tool called Unity: an
+        /// animator controller naming a parameter it lacks ("BlendTree … uses parameter … which does not exist", another
+        /// tool's face tracking template). Unity's other errors inside a tool's call ("Compressed TextureFormat … requires a
+        /// texture size that is a multiple of 4") mean the call was wrong and stay the tool's reports.
+        /// </summary>
+        internal static bool AboutTheAsset(string message)
+        {
+            string text = message ?? string.Empty;
+            return text.StartsWith("BlendTree \"", StringComparison.Ordinal) && text.IndexOf("which does not exist", StringComparison.Ordinal) >= 0;
+        }
+
         private static bool StartsWithAny(string frame, string[] prefixes)
         {
             foreach (string prefix in prefixes)
