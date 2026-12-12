@@ -352,7 +352,8 @@ namespace Orbiters.Toolkit.Editor
 
         /// <summary>Whether a Console entry with this stack trace would be reported as this tool's (whatever the settings).</summary>
         public bool IsOwnLog(string stack, LogType type) =>
-            !IssueStackTrace.HasTestFrame(stack) && Owns(IssueStackTrace.Culprit(stack, type == LogType.Exception));
+            !IssueStackTrace.HasTestFrame(stack) && !IssueStackTrace.FromUnity(stack, type == LogType.Exception) &&
+            Owns(IssueStackTrace.Culprit(stack, type == LogType.Exception));
 
         /// <summary>1 Info, 2 Warning, 3 Error and Assert, 4 Exception.</summary>
         public static int LevelOf(LogType type) =>
@@ -912,7 +913,21 @@ namespace Orbiters.Toolkit.Editor
                 return;
             }
 
-            OwnerOf(all, stack, type)?.Accept(message, stack, type, now, testsChecked: true);
+            var owner = OwnerOf(all, stack, type);
+            if (owner == null)
+            {
+                return;
+            }
+
+            // Unity's own message about the person's assets, made while a tool's code called Unity: in the tool's trail (it
+            // tells what happened before a report of its own), never a report of its own.
+            if (IssueStackTrace.FromUnity(stack, type == LogType.Exception))
+            {
+                owner.Note(message, type, now);
+                return;
+            }
+
+            owner.Accept(message, stack, type, now, testsChecked: true);
         }
 
         /// <summary>The one reporter among <paramref name="all"/> a Console entry belongs to, or null; a test's entry is no one's, which callers check first.</summary>

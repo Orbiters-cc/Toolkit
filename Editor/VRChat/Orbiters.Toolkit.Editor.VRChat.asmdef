@@ -37,6 +37,11 @@
       "name": "com.vrchat.base",
       "expression": "3.10.0",
       "define": "ORBITERS_VRCSDK_3_10_OR_NEWER"
+    },
+    {
+      "name": "com.vrchat.avatars",
+      "expression": "3.10.6",
+      "define": "ORBITERS_VRCSDK_3_10_6_OR_NEWER"
     }
   ]
 }

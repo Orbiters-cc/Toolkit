@@ -1416,6 +1416,33 @@ public class N4N0Tests
         Assert.AreEqual(N4N0Installer.ScreenShaderName(72), renderer.sharedMaterial.shader.name);
     }
 
+    // An N4N0 whose thumbnail size reads as no size N4N0 offers (its parameter's default changed or lost) still takes its
+    // other options: the thumbnails read as the default size instead of stopping every change with "72 or 128 bytes".
+    [Test]
+    public void AThumbnailSizeN4N0DoesNotOfferReadsAsTheDefaultAndOptionsStillChange()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        var parameters = placed.GetComponents(VrcFury.Component)
+            .Select(c => new SerializedObject(c).FindProperty("content.prms"))
+            .Where(p => p != null && p.isArray)
+            .SelectMany(p => Enumerable.Range(0, p.arraySize).Select(i => p.GetArrayElementAtIndex(i).FindPropertyRelative("parameters.objRef")?.objectReferenceValue))
+            .OfType<VRCExpressionParameters>()
+            .First(p => p.parameters.Any(x => x.name == N4N0Installer.ScreenThumbnailBytes));
+        var thumbnails = parameters.parameters.First(x => x.name == N4N0Installer.ScreenThumbnailBytes);
+        float was = thumbnails.defaultValue;
+        try
+        {
+            thumbnails.defaultValue = 0;
+            Assert.AreEqual(72, N4N0Installer.OptionsOf(placed.transform).thumbnailBytes);
+            var now = N4N0Installer.OptionsOf(placed.transform);
+            Assert.DoesNotThrow(() => N4N0Installer.SetOptions(placed.transform, now.textSync, now.walkBoost, now.replace, now.thumbnailBytes, light: true));
+            Assert.IsTrue(N4N0Installer.OptionsOf(placed.transform).light);
+        }
+        finally { thumbnails.defaultValue = was; }
+    }
+
     // The Light option (Docs/n4n0.md): a point light under N4N0 that everyone sees, in one of eight colours at a
     // brightness; N4N0 takes its colour. Switched off, it goes.
     [Test]

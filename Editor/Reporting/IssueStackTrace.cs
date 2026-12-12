@@ -18,6 +18,19 @@ namespace Orbiters.Toolkit.Editor
             "System.Environment"
         };
 
+        // A log made on purpose: Debug.Log and its kin, an assertion, or a stack trace text an Orbiters tool made itself.
+        private static readonly string[] ExplicitLoggingFrames =
+        {
+            "UnityEngine.Debug", "UnityEngine.Logger", "UnityEngine.DebugLogHandler", "(wrapper managed-to-native) UnityEngine.DebugLogHandler",
+            "UnityEngine.Assertions", "System.Diagnostics.StackTrace", "System.Environment"
+        };
+
+        // Above every log's first frame: where Unity took the stack trace, and the callback that handed it over.
+        private static readonly string[] CaptureFrames =
+        {
+            "UnityEngine.StackTraceUtility", "UnityEngine.Application:CallLogCallback", "UnityEngine.Application.CallLogCallback"
+        };
+
         // The .NET and Unity frameworks: an exception thrown in them belongs to the code that called them.
         private static readonly string[] FrameworkFrames =
         {
@@ -106,6 +119,46 @@ namespace Orbiters.Toolkit.Editor
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether a log is Unity's own message, made inside a Unity call rather than logged by code: its stack trace has no
+        /// Debug.Log (or Logger, assertion) frame, only the code that called Unity ("BlendTree … uses parameter … which does
+        /// not exist" while a controller is read, "Compressed TextureFormat … requires a texture size that is a multiple
+        /// of 4", "ImportFBX Warnings"). It describes the person's assets, not a fault of the code that called. Never an
+        /// exception: one thrown in Unity belongs to its caller.
+        /// </summary>
+        internal static bool FromUnity(string stack, bool exception)
+        {
+            if (exception)
+            {
+                return false;
+            }
+
+            foreach (string frame in Frames(stack))
+            {
+                if (StartsWithAny(frame, CaptureFrames))
+                {
+                    continue;
+                }
+
+                return !StartsWithAny(frame, ExplicitLoggingFrames);
+            }
+
+            return false;
+        }
+
+        private static bool StartsWithAny(string frame, string[] prefixes)
+        {
+            foreach (string prefix in prefixes)
+            {
+                if (frame.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Whether any frame of <paramref name="stack"/> is a test or a test framework.</summary>
