@@ -109,7 +109,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             CopyFile(template, path);
             var importer = (TextureImporter)AssetImporter.GetAtPath(path);
             importer.textureType = TextureImporterType.Default; importer.sRGBTexture = true;
-            importer.mipmapEnabled = true; importer.maxTextureSize = size; importer.wrapMode = TextureWrapMode.Clamp;
+            importer.mipmapEnabled = true; importer.streamingMipmaps = true; importer.maxTextureSize = size; importer.wrapMode = TextureWrapMode.Clamp;
             importer.textureCompression = TextureImporterCompression.Compressed;
             importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);

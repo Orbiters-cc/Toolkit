@@ -73,6 +73,12 @@ public class N4N0HandPlayerTests
         Assert.AreEqual("Orbiters/N4N0 Hand Player", face.shader.name);
         Assert.IsFalse(ShaderUtil.ShaderHasError(face.shader), "the shader compiles");
         Assert.AreEqual((1f, 0f), (face.GetFloat("_Video"), back.GetFloat("_Video")));
+        // VRChat refuses an avatar with mipmapped textures that do not stream their mips.
+        foreach (var texture in new[] { face.GetTexture("_MainTex"), face.GetTexture("_Mark") })
+        {
+            var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture));
+            Assert.IsTrue(!importer.mipmapEnabled || importer.streamingMipmaps, texture.name + " streams its mips");
+        }
         Assert.IsNotNull(face.GetTexture("_MainTex"), "a fallback card for hidden shaders");
         Assert.IsNotNull(face.GetTexture("_Mark"), "N4N0's mark until the QR arrives");
         Assert.AreEqual("Unlit", face.GetTag("VRCFallback", false));
@@ -233,6 +239,28 @@ public class N4N0HandPlayerTests
         Assert.AreEqual(0, N4N0Installer.DropHandScreens(older), "an N4N0 without the player keeps Hand screen");
         Assert.AreEqual(1, HandScreenInstaller.FindAll(older).Count());
         Object.DestroyImmediate(both); Object.DestroyImmediate(older);
+    }
+
+    // An N4N0 placed before the hand player (no player under it) keeps no player when its options change: none of its
+    // parameters, 4 bits fewer, and screen version 18, so Orbiters - N4N0 counts its bits right and offers no player.
+    [Test]
+    public void AnN4N0WithoutThePlayerChangesOptionsWithoutIt()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        PrefabUtility.UnpackPrefabInstance(placed, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        Object.DestroyImmediate(placed.transform.Find(N4N0Installer.PlayerRoot).gameObject);
+        Assert.IsFalse(N4N0Installer.HasPlayer(placed.transform));
+        N4N0Installer.SetOptions(placed.transform, 8, false, false, 72, light: true);
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(N4N0Installer.OptionsFolder + "Text slots 8 + light + no hand player/Parameters.asset");
+        Assert.IsNotNull(parameters, "its own options folder");
+        Assert.IsFalse(parameters.parameters.Any(p => p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal)));
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits - 4, parameters.CalcTotalCost(), "96 with the light");
+        Assert.AreEqual(N4N0Installer.ScreenPackedLayout, (int)parameters.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter).defaultValue);
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(N4N0Installer.OptionsFolder + "Text slots 8 + light + no hand player/N4N0.controller");
+        Assert.AreEqual(N4N0Installer.ScreenPackedLayout, controller.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter).defaultInt);
+        Assert.IsFalse(controller.layers.Any(l => l.name.StartsWith("Player", StringComparison.Ordinal)));
     }
 
     // ---- Helpers ----

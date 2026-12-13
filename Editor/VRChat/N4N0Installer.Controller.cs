@@ -175,6 +175,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
             CaptureController(controller, parameters, controls);
             // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
             if (player) PlayerController(controller, parameters, controls, textSync);
+            else
+            {
+                // Without the player it is the packed layout (screen version 18): Orbiters - N4N0 counts its bits and offers no player.
+                var animatorParameters = controller.parameters;
+                foreach (var p in animatorParameters.Where(p => p.name == ScreenVersionParameter)) p.defaultInt = ScreenPackedLayout;
+                controller.parameters = animatorParameters;
+                foreach (var p in parameters.Where(p => p.name == ScreenVersionParameter)) p.defaultValue = ScreenPackedLayout;
+            }
             FitActionMenu(folder, controls);
             InputParametersOf(parameters);
             MirrorController(controller, parameters);
