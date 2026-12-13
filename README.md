@@ -1,5 +1,19 @@
 # Orbiters Toolkit
 
+## 0.5.19 — 2026-12-13
+
+- **N4N0 takes 87 of an avatar's 256 synced parameter bits instead of 121** (100 instead of 139 with the light, 55
+  instead of 89 with 4 text values), with every feature kept and the hand player below included. An N4N0 placed
+  before keeps its layout until its options are changed, which gives it the new layout without the hand player (83
+  bits); a newly placed N4N0 has the hand player. Either way the avatar changes only once it is uploaded again.
+- **A screen held in the hand.** N4N0 › More › Hand player opens a screen in front of you: take one handle to carry it,
+  both to stretch it, and let go to leave it where it is. For now it shows an idle screen. People who hide custom shaders
+  see N4N0's mark and orbiters.cc/n4n0 on it.
+- On an avatar that also has Hand screen, an N4N0 with the hand player leaves Hand screen out of the uploaded avatar
+  (your scene keeps it), so there is only one screen in the hand.
+- Avatars with the new layout need an up-to-date Orbiters - N4N0 for other people to see where their N4N0 screen is
+  placed and how big it is.
+
 ## 0.5.18 — 2026-12-13
 
 - Error reports never include Unity's own messages: when Unity reports a problem with one of your assets during an
