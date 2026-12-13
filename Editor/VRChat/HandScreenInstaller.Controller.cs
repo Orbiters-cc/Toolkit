@@ -89,10 +89,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Transition(state, off, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
             if (rig.Respawn != null)
             {
-                // A new size: back home before its owner's eyes, at that size (a desktop user cannot stretch it by hand).
+                // A new size: back home before its owner's eyes, at that size (a desktop user cannot stretch it by hand). Two
+                // updates unfrozen: on the one it unfreezes, VRChat measures every source's offset where the handle is (it
+                // would stay where it was, seen live 2026-12-13); the next takes the animated 0 home.
+                var unfreeze = State(controller, machine, "Respawn", Pose(rig, true, false, 0, 0, true, toHome: true));
+                DriveEverywhere(unfreeze, (rig.Respawn, false));
                 DriveEverywhere(spawn, (rig.Respawn, false));
+                Transition(unfreeze, spawn, (rig.Enabled, AnimatorConditionMode.If, 0));
+                Transition(unfreeze, off, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
                 foreach (var state in new[] { dropped }.Concat(held).Concat(caught))
-                    Transition(state, spawn, (rig.Enabled, AnimatorConditionMode.If, 0), (rig.Respawn, AnimatorConditionMode.If, 0));
+                    Transition(state, unfreeze, (rig.Enabled, AnimatorConditionMode.If, 0), (rig.Respawn, AnimatorConditionMode.If, 0));
             }
             // The next update: the handles are home, then they wait there world-fixed.
             Transition(spawn, dropped, (rig.Enabled, AnimatorConditionMode.If, 0));

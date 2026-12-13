@@ -209,6 +209,19 @@ public class N4N0HandPlayerTests
         Send(first, (3 << 1) | 1 | 8, 0, 0, 0, 0, 0, 0, 0);
         Tick(Lag);
         Assert.AreEqual(1.3f / 2, right.localPosition.x, 1e-4f);
+        // A placed player goes home through two unfrozen updates: VRChat measures the offsets on the one it unfreezes.
+        var place = controller.layers.Single(l => l.name == N4N0Installer.PlayerRig.Layers + "Place").stateMachine;
+        var respawn = place.states.Single(s => s.state.name == "Respawn").state;
+        var spawn = place.states.Single(s => s.state.name == "Spawn").state;
+        var dropped = place.states.Single(s => s.state.name == "Dropped").state;
+        Assert.IsTrue(dropped.transitions.Any(t => t.destinationState == respawn), "a placed player starts home through Respawn");
+        Assert.IsFalse(dropped.transitions.Any(t => t.destinationState == spawn), "never straight to Spawn, which freezes the next update");
+        Assert.IsTrue(respawn.transitions.Any(t => t.destinationState == spawn));
+        foreach (var state in new[] { respawn, spawn })
+        {
+            var freeze = AnimationUtility.GetCurveBindings((AnimationClip)state.motion).Where(b => b.propertyName == "FreezeToWorld").ToArray();
+            Assert.IsTrue(freeze.Length > 0 && freeze.All(b => AnimationUtility.GetEditorCurve((AnimationClip)state.motion, b).keys[0].value == 0), state.name + " unfrozen");
+        }
         Object.DestroyImmediate(root);
     }
 
