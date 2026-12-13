@@ -61,7 +61,7 @@ public sealed class StudioBuildCopiesTests
         var build = Build(Bundle("a.vrca", "first build"), "avtr_1111");
         build.Sources = new List<StudioBuildCopies.Source>
         {
-            new StudioBuildCopies.Source { path = "Assets/Avatar.unity", full = scene.Replace('\\', '/'), bytes = 10, modified = 1700000000000 },
+            new StudioBuildCopies.Source { path = "Assets/Avatar.unity", full = scene.Replace('\\', '/'), bytes = 10, modified = Modified(scene) },
             new StudioBuildCopies.Source { path = "Assets/Gone.mat", full = Path.Combine(project, "Gone.mat"), bytes = 3, modified = 1700000000000 },
             new StudioBuildCopies.Source { path = "Assets/Big.asset", full = large, bytes = StudioBuildCopies.MaxHashedBytes + 1, modified = 1700000000000 },
         };
@@ -72,6 +72,35 @@ public sealed class StudioBuildCopiesTests
             Assert.AreEqual(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(scene))).Replace("-", "").ToLowerInvariant(), sources[0].sha256);
         Assert.AreEqual("", sources[1].sha256, "a file gone since has no hash");
         Assert.AreEqual("", sources[2].sha256, "a large file is compared by size and time only");
+    }
+
+    private static long Modified(string path) => new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds();
+
+    // A file saved again after the build with the same size (a material edited before its hash was read): its hash would
+    // say the build used the new bytes. Only a file still as the build recorded it gets a hash.
+    [Test]
+    public void ASourceSavedSinceTheBuildGetsNoHashEvenAtTheSameSize()
+    {
+        string scene = Bundle("Avatar.unity", "scene text");
+        var recorded = new StudioBuildCopies.Source { path = "Assets/Avatar.unity", full = scene, bytes = 10, modified = Modified(scene) };
+        Assert.AreEqual(64, StudioBuildCopies.HashOf(recorded).Length, "as built: hashed");
+        File.WriteAllText(scene, "other text");
+        File.SetLastWriteTimeUtc(scene, File.GetLastWriteTimeUtc(scene).AddSeconds(5));
+        Assert.AreEqual("", StudioBuildCopies.HashOf(recorded), "same size, other bytes, saved since: no hash");
+    }
+
+    // Two builds of one avatar, the second finishing being kept first: the older one must not take its place.
+    [Test]
+    public void AnOlderBuildKeptLastNeverReplacesANewerOne()
+    {
+        var t = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        StudioBuildCopies.Keep(project, Build(Bundle("new.vrca", "newer build"), "avtr_1111", "pc", t.AddMinutes(1)), background: false).Wait();
+        StudioBuildCopies.Keep(project, Build(Bundle("old.vrca", "older build"), "avtr_1111", "pc", t), background: false).Wait();
+        var kept = StudioBuildCopies.Read(StudioBuildCopies.Folder(project));
+        Assert.AreEqual(1, kept.Count);
+        Assert.AreEqual("newer build", File.ReadAllText(Path.Combine(StudioBuildCopies.Folder(project), "avtr_1111-pc.vrca")));
+        StringAssert.StartsWith("2026-12-10T12:01", kept[0].entry.built);
+        Assert.IsEmpty(Directory.GetFiles(StudioBuildCopies.Folder(project), "*.tmp"), "the dropped copy is not left behind");
     }
 
     [Test]
