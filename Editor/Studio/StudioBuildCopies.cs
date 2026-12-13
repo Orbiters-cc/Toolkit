@@ -88,9 +88,16 @@ namespace Orbiters.Toolkit.Editor.Studio
             return avatar + "-" + plat;
         }
 
+        // One keeper publishes at a time (a second build can finish while the first is still being kept), and the newest build
+        // of each key started so far: an older build that finishes being kept after a newer one never takes its place.
+        private static readonly object Publishing = new object();
+        private static readonly Dictionary<string, DateTime> Newest = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// Copies <paramref name="build"/>'s bundle into <paramref name="projectRoot"/>'s studio folder (in the background when
         /// <paramref name="background"/>), then writes its <c>.json</c> and prunes the folder. The returned task ends when it is all done.
+        /// The bundle is copied first, and kept only if it did not change while it was read; each source's hash is kept only
+        /// when the file is still as the build recorded it (<see cref="HashOf"/>); a build older than one kept already is dropped.
         /// </summary>
         public static Task Keep(string projectRoot, Build build, bool background = true)
         {
@@ -106,15 +113,25 @@ namespace Orbiters.Toolkit.Editor.Studio
                 bundle = key + ".vrca", sources = build.Sources ?? new List<Source>(),
             };
             string source = build.BundlePath;
+            // The bundle as the build left it: the SDK writes the next build to the same file.
+            var built = new FileInfo(source);
+            long builtBytes = built.Length;
+            DateTime builtTime = built.LastWriteTimeUtc;
+            string slot = Path.Combine(folder, key);
+            DateTime when = build.When.ToUniversalTime();
+            lock (Publishing)
+            {
+                if (!Newest.TryGetValue(slot, out var newest) || when > newest) Newest[slot] = when;
+            }
             void Work()
             {
-                foreach (var file in entry.sources) file.sha256 = HashOf(file);
                 Directory.CreateDirectory(folder);
                 string bundle = Path.Combine(folder, entry.bundle);
                 string json = Path.Combine(folder, key + ".json");
                 string temp = bundle + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 try
                 {
+                    // A private copy of the bundle first, before anything else can replace it.
                     using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                     using (var sha = SHA256.Create())
@@ -130,18 +147,28 @@ namespace Orbiters.Toolkit.Editor.Studio
                         entry.bundleSha256 = Hex(sha.Hash);
                         entry.bundleBytes = output.Length;
                     }
-                    // The old .json goes first, then the bundle takes its name, then its .json: never a .json beside another bundle.
-                    if (File.Exists(json)) File.Delete(json);
-                    if (File.Exists(bundle)) File.Delete(bundle);
-                    File.Move(temp, bundle);
-                    File.WriteAllText(json + ".tmp", JsonUtility.ToJson(entry, true));
-                    File.Move(json + ".tmp", json);
+                    var after = new FileInfo(source);
+                    if (!after.Exists || after.Length != builtBytes || after.LastWriteTimeUtc != builtTime || entry.bundleBytes != builtBytes)
+                        return; // another build wrote its bundle meanwhile: that build is kept instead
+                    foreach (var file in entry.sources) file.sha256 = HashOf(file);
+                    lock (Publishing)
+                    {
+                        // A newer build of this avatar and platform started, or is kept already: this one is not the avatar's latest.
+                        if (Newest.TryGetValue(slot, out var newest) && newest > when) return;
+                        if (File.Exists(json) && KeptBuilt(json) is string kept && string.CompareOrdinal(kept, entry.built) > 0) return;
+                        // The old .json goes first, then the bundle takes its name, then its .json: never a .json beside another bundle.
+                        if (File.Exists(json)) File.Delete(json);
+                        if (File.Exists(bundle)) File.Delete(bundle);
+                        File.Move(temp, bundle);
+                        File.WriteAllText(json + ".tmp", JsonUtility.ToJson(entry, true));
+                        File.Move(json + ".tmp", json);
+                        Prune(folder);
+                    }
                 }
                 finally
                 {
                     if (File.Exists(temp)) File.Delete(temp);
                 }
-                Prune(folder);
             }
             if (!background)
             {
@@ -153,6 +180,13 @@ namespace Orbiters.Toolkit.Editor.Studio
                 try { Work(); }
                 catch (Exception ex) { Debug.LogWarning("[Orbiters] The studio's copy of this build was not kept: " + ex.Message); }
             });
+        }
+
+        // When the build kept under a .json succeeded, or null when it cannot be read.
+        private static string KeptBuilt(string json)
+        {
+            try { return JsonUtility.FromJson<Entry>(File.ReadAllText(json))?.built; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException) { return null; }
         }
 
         /// <summary>Every kept build, newest first; an entry whose bundle is missing is not one.</summary>
@@ -246,23 +280,36 @@ namespace Orbiters.Toolkit.Editor.Studio
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException) { }
         }
 
-        /// <summary>The SHA-256 of a source still of the size it was recorded with (empty when too large, changed or unreadable).</summary>
+        /// <summary>
+        /// The SHA-256 of a source still as the build recorded it: the same size and the same time, before and after it is read
+        /// (empty when too large, changed since, written while it was read, or unreadable). A hash is only ever of the content
+        /// that was built: a file saved since, even with the same size, gets none.
+        /// </summary>
         internal static string HashOf(Source file)
         {
             if (file == null || file.bytes > MaxHashedBytes || string.IsNullOrEmpty(file.full)) return "";
             try
             {
+                if (!AsRecorded(file)) return "";
+                string hash;
                 using (var input = new FileStream(file.full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var sha = SHA256.Create())
                 {
                     if (input.Length != file.bytes) return "";
-                    return Hex(sha.ComputeHash(input));
+                    hash = Hex(sha.ComputeHash(input));
                 }
+                return AsRecorded(file) ? hash : "";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
                 return "";
             }
+        }
+
+        private static bool AsRecorded(Source file)
+        {
+            var info = new FileInfo(file.full);
+            return info.Exists && info.Length == file.bytes && new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds() == file.modified;
         }
 
         private static string FullPath(string assetPath)

@@ -367,6 +367,28 @@ namespace Orbiters.Toolkit.Editor
         internal static bool TrailOnly(string message, string stack, LogType type) =>
             IssueStackTrace.FromUnity(stack, type == LogType.Exception) && (LevelOf(type) < 3 || IssueStackTrace.AboutTheAsset(message));
 
+        /// <summary>
+        /// What stands for Unity's own message made inside one of this tool's calls (<see cref="IssueStackTrace.FromUnity"/>),
+        /// in the trail and in a report: its level and the tool's method that called Unity, never Unity's words, e.g.
+        /// "Unity's own warning during Orbiters.MyAvatar.Editor.Optimization.OptimizationEstimate:Kept (its text is not sent)".
+        /// </summary>
+        internal string UnitysOwn(string stack, LogType type)
+        {
+            string method = null;
+            foreach (string frame in IssueStackTrace.Frames(stack))
+            {
+                if (Claim(frame) > 0)
+                {
+                    int cut = frame.IndexOf(" (", StringComparison.Ordinal);
+                    method = cut > 0 ? frame.Substring(0, cut) : frame;
+                    break;
+                }
+            }
+
+            string level = type == LogType.Error || type == LogType.Assert ? "error" : type == LogType.Warning ? "warning" : "message";
+            return "Unity's own " + level + " during " + (method ?? ToolName + "'s call") + " (its text is not sent)";
+        }
+
         /// <summary>1 Info, 2 Warning, 3 Error and Assert, 4 Exception.</summary>
         public static int LevelOf(LogType type) =>
             type == LogType.Exception ? 4 : type == LogType.Error || type == LogType.Assert ? 3 : type == LogType.Warning ? 2 : 1;
@@ -911,10 +933,12 @@ namespace Orbiters.Toolkit.Editor
             Route(message, stack, type, now);
         }
 
-        internal static void Route(string message, string stack, LogType type, DateTime now)
+        internal static void Route(string message, string stack, LogType type, DateTime now) => Route(reporters, message, stack, type, now);
+
+        /// <summary>Hands a Console entry to the one reporter among <paramref name="all"/> it belongs to, if any.</summary>
+        internal static void Route(IReadOnlyList<OrbitersIssueReporter> all, string message, string stack, LogType type, DateTime now)
         {
-            var all = reporters;
-            if (all.Length == 0)
+            if (all == null || all.Count == 0)
             {
                 return;
             }
@@ -931,12 +955,23 @@ namespace Orbiters.Toolkit.Editor
                 return;
             }
 
-            // Unity's own message about the person's assets, made while a tool's code called Unity: in the tool's trail (it
-            // tells what happened before a report of its own), never a report of its own. Unity's errors about the call itself
-            // stay reports (TrailOnly).
-            if (OrbitersIssueReporter.TrailOnly(message, stack, type))
+            // Unity's own message, made while a tool's code called Unity: its words are Unity's log, which the notice says is
+            // never sent, and they name the person's assets (controllers, states, parameters, meshes). Only that Unity spoke,
+            // at which level and in which of the tool's methods goes on (UnitysOwn). About the person's assets, it joins the
+            // tool's trail (what happened before a report of its own), never a report of its own; Unity's errors about the call
+            // itself stay reports (TrailOnly).
+            if (IssueStackTrace.FromUnity(stack, type == LogType.Exception))
             {
-                owner.Note(message, type, now);
+                string standIn = owner.UnitysOwn(stack, type);
+                if (OrbitersIssueReporter.TrailOnly(message, stack, type))
+                {
+                    owner.Note(standIn, type, now);
+                }
+                else
+                {
+                    owner.Accept(standIn, stack, type, now, testsChecked: true);
+                }
+
                 return;
             }
 

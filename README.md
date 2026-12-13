@@ -1,5 +1,13 @@
 # Orbiters Toolkit
 
+## 0.5.18 — 2026-12-13
+
+- Error reports never include Unity's own messages: when Unity reports a problem with one of your assets during an
+  Orbiters tool's work, the report only says that Unity spoke and in which step, never Unity's text, as the sharing
+  notice says.
+- Thumbnail studio: a file saved again after a build is no longer recorded as part of that build, and a build that
+  finishes late never replaces a newer one.
+
 ## 0.5.17 — 2026-12-12
 
 - **N4N0's options can be changed again** on an N4N0 placed with a thumbnail size that is no longer offered.
