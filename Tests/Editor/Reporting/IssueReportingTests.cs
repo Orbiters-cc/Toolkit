@@ -453,6 +453,55 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.AreEqual(0, reporter.Queue.PendingCount);
         }
 
+        // Unity's own messages made inside a tool's call are Unity's log, which the notice says is never sent: an animator's
+        // validation names the person's controller, states and parameters in plain double quotes, which masking keeps. Routed
+        // as the Console hands them over, they reach neither the trail sent with the next report or event nor a report.
+        [Test]
+        public void UnitysOwnWordsNeverLeaveWithATrailOrAReport()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent);
+            var all = new[] { reporter };
+            var now = DateTime.UtcNow;
+            const string insideCall =
+                "UnityEngine.StackTraceUtility:ExtractStackTrace ()\n" +
+                "Orbiters.TestTool.Optimization.Estimate:Kept (UnityEngine.GameObject,bool) (at ./Packages/orbiters.testtool/Estimate.cs:729)\n" +
+                "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n";
+            const string blendTree = "BlendTree \"Secret Root\" in state \"Secret State (DO NOT EDIT)\" in Controller \"FX - Private Face\" uses parameter \"OSCm/Private/JawOpen\" which does not exist.";
+            const string import = "ImportFBX Warnings: Mesh 'Private Tail' has 3 bones \"Hidden Bone\"";
+            const string compressor = "Compressed TextureFormat RGB Compressed DXT1|BC1 requires a texture size that is a multiple of 4 (\"Private Skin\")";
+            string[] privateWords = { "Secret Root", "Secret State", "Private Face", "OSCm/Private", "Private Tail", "Hidden Bone", "Private Skin", "multiple of 4" };
+
+            IssueReporting.Route(all, blendTree, insideCall, LogType.Error, now);
+            IssueReporting.Route(all, import, insideCall, LogType.Warning, now.AddSeconds(1));
+            Assert.AreEqual(0, reporter.Queue.PendingCount, "Unity's words about the person's assets are never a report of their own.");
+            Assert.AreEqual(2, reporter.Trail.Count, "That Unity spoke stays in the tool's trail.");
+
+            // The tool's own event and its own error after them, then Unity's error about the call itself.
+            Assert.True(reporter.Event("Estimate: done in 1.2 s", now.AddSeconds(2), ToolStack));
+            Assert.True(reporter.Accept("The estimate could not be made", ToolStack, LogType.Error, now.AddSeconds(3)));
+            IssueReporting.Route(all, compressor, insideCall, LogType.Error, now.AddSeconds(4));
+            for (int i = 0; i < 6; i++) reporter.Pump(now.AddSeconds(20 * (i + 1)));
+            Assert.AreEqual(3, sent.Count, "The tool's error, its event and Unity's error about the call are each sent.");
+
+            foreach (var report in sent)
+            {
+                var payload = report.Payload;
+                var texts = new List<string> { payload.message, payload.stackTrace };
+                texts.AddRange(payload.browserInfo.trail.ConvertAll(e => e.text));
+                foreach (string text in texts)
+                foreach (string word in privateWords)
+                    StringAssert.DoesNotContain(word, text ?? string.Empty, "Unity's words left with a report: " + payload.message);
+            }
+
+            var withTrail = sent.Find(r => r.Payload.message.Contains("could not be made")).Payload.browserInfo.trail;
+            Assert.True(withTrail.Exists(e => e.text.StartsWith("Unity's own error during Orbiters.TestTool.Optimization.Estimate:Kept", StringComparison.Ordinal)),
+                "What stands for it says that Unity spoke, and in which of the tool's methods.");
+            var unitysError = sent.Find(r => r.Payload.message.StartsWith("Unity's own error", StringComparison.Ordinal));
+            Assert.NotNull(unitysError, "Unity's error about the call is still the tool's report, without Unity's words.");
+            StringAssert.Contains("Orbiters.TestTool.Optimization.Estimate:Kept", unitysError.Payload.stackTrace, "with the tool's stack trace");
+        }
+
         // ---- Trail and events -------------------------------------------------------------------------------------------
 
         [Test]
