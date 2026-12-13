@@ -13,12 +13,13 @@ namespace Orbiters.Toolkit.Editor.Tests
     /// One N4N0 prefab per text sync count and thumbnail size for the whole test run, for tests that only read it. Making one
     /// costs a minute (its shaders are copies with GUIDs of their own, and Unity imports them again every time), and most
     /// tests made the very same prefab. Sharing is checked: <see cref="CheckUnchanged"/> saves the assets and compares the
-    /// shared folder's files with what they were when made; a test that changed them fails, and the next one makes them anew.
+    /// shared folder's files with what they were when made (and saved); a test that changed them fails, and the next one makes them anew.
     /// </summary>
     internal static class SharedN4N0
     {
         private const string Prefix = "Assets/__OrbitersN4N0Shared-";
-        private static readonly Dictionary<(int sync, int bytes), (string path, string hash)> Made = new Dictionary<(int, int), (string, string)>();
+        private static readonly Dictionary<(int sync, int bytes), (string path, Dictionary<string, string> files)> Made =
+            new Dictionary<(int, int), (string, Dictionary<string, string>)>();
         private static bool swept;
 
         /// <summary>The shared prefab's path (made on first use); its folder is that of every file it was made with.</summary>
@@ -35,7 +36,9 @@ namespace Orbiters.Toolkit.Editor.Tests
             if (Made.TryGetValue(key, out var made) && File.Exists(made.path)) return made.path;
             string folder = Prefix + textSync + "-" + thumbnailBytes + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             string path = N4N0Installer.CreatePrefab(folder, textSync, thumbnailBytes);
-            Made[key] = (path, Hash(FolderOf(path)));
+            // What making it left unsaved is part of it: saved now, so a test's teardown save only shows the test's changes.
+            AssetDatabase.SaveAssets();
+            Made[key] = (path, Hashes(FolderOf(path)));
             return path;
         }
 
@@ -53,8 +56,11 @@ namespace Orbiters.Toolkit.Editor.Tests
             foreach (var entry in Made.ToList())
             {
                 string folder = FolderOf(entry.Value.path);
-                if (File.Exists(entry.Value.path) && Hash(folder) == entry.Value.hash) continue;
-                changed.Add(folder);
+                var now = Hashes(folder);
+                var files = now.Keys.Union(entry.Value.files.Keys)
+                    .Where(f => !now.TryGetValue(f, out var a) || !entry.Value.files.TryGetValue(f, out var b) || a != b).ToList();
+                if (files.Count == 0) continue;
+                changed.Add(folder + ": " + string.Join(", ", files.Take(6).Select(f => f.Substring(folder.Length + 1))) + (files.Count > 6 ? ", ..." : ""));
                 Made.Remove(entry.Key);
                 AssetDatabase.DeleteAsset(folder);
             }
@@ -68,20 +74,15 @@ namespace Orbiters.Toolkit.Editor.Tests
             Made.Clear();
         }
 
-        private static string Hash(string folder)
+        // Each file of the folder (its .meta files too) by its path, with the hash of its bytes; none when the folder is gone.
+        private static Dictionary<string, string> Hashes(string folder)
         {
+            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!Directory.Exists(folder)) return hashes;
             using (var sha = SHA256.Create())
-            {
-                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
-                {
-                    var name = System.Text.Encoding.UTF8.GetBytes(file.Replace('\\', '/'));
-                    sha.TransformBlock(name, 0, name.Length, null, 0);
-                    var bytes = File.ReadAllBytes(file);
-                    sha.TransformBlock(bytes, 0, bytes.Length, null, 0);
-                }
-                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                return Convert.ToBase64String(sha.Hash);
-            }
+                foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    hashes[file.Replace('\\', '/')] = Convert.ToBase64String(sha.ComputeHash(File.ReadAllBytes(file)));
+            return hashes;
         }
     }
 }

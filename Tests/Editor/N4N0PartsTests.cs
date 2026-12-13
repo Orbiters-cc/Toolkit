@@ -114,7 +114,8 @@ public sealed class N4N0PartsTests
     [UnityTest] public IEnumerator TheMenuThemeGivesTheScreenItsOwnMaterials()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var placed = Place(AssetDatabase.LoadAssetAtPath<GameObject>(Made()));
+        // Its own N4N0: applying a theme draws the screen's pages again into N4N0's folder.
+        var placed = Place(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder)));
         var theme = ItemParts.Of(placed).Single(p => p.Part.key == "theme");
         Assert.AreEqual("Modern", theme.Current.name);
         Assert.IsFalse(theme.Current.Recorded);
