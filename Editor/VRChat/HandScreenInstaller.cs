@@ -60,6 +60,27 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // The screen's corners, in the order of the mesh's bones.
         internal static readonly string[] Corners = { Frame + "/Top left turn/Top left", Far + "/Top right turn/Top right", Frame + "/Bottom left turn/Bottom left", Far + "/Bottom right turn/Bottom right" };
 
+        /// <summary>
+        /// The names one hand-screen rig uses: its animator parameters, where it is below the controller's root (its clips'
+        /// paths), its layers' and files' names, how far around a handle a hand counts. Hand screen's own is
+        /// <see cref="ScreenRig"/>; N4N0's hand player builds the same rig under its own names.
+        /// </summary>
+        internal sealed class Rig
+        {
+            public string Prefix = "", Layers = "", Assets = "";
+            public string Enabled, HeldLeft, HeldRight, Crossed, Drop, GrabLeftHandle, GrabRightHandle, LeftAtLeft, RightAtLeft, LeftAtRight, RightAtRight;
+            /// <summary>When set, the animator bool that brings the rig back home before its owner's eyes (a size change).</summary>
+            public string Respawn;
+            public float HandRadius = .22f;
+        }
+
+        internal static readonly Rig ScreenRig = new Rig
+        {
+            Enabled = Enabled, HeldLeft = HeldLeft, HeldRight = HeldRight, Crossed = Crossed, Drop = Drop,
+            GrabLeftHandle = GrabLeftHandle, GrabRightHandle = GrabRightHandle,
+            LeftAtLeft = LeftAtLeft, RightAtLeft = RightAtLeft, LeftAtRight = LeftAtRight, RightAtRight = RightAtRight,
+        };
+
         /// <summary>The hand screens below <paramref name="root"/>, known by their left handle's grab.</summary>
         internal static IEnumerable<Transform> FindAll(GameObject root) => root == null ? Enumerable.Empty<Transform>() :
             root.GetComponentsInChildren<VRCPhysBone>(true).Where(p => p.parameter == GrabLeftHandle).Select(ScreenOf).Where(s => s != null).ToList();
@@ -83,17 +104,30 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static void Build(GameObject root, string folder)
         {
-            var home = HeldPropRig.Home(root.transform, DefaultSpawn);
+            var shader = CopyShader(folder);
+            BuildRig(root.transform, folder, ScreenRig, PictureMaterial(folder, shader, "Screen picture", video: true), PictureMaterial(folder, shader, "Screen back", video: false));
+            BuildController(root, folder);
+            root.transform.Find(Frame).gameObject.SetActive(false);
+            foreach (var grab in root.GetComponentsInChildren<VRCPhysBone>(true)) grab.enabled = false;
+        }
+
+        /// <summary>
+        /// The rig under <paramref name="root"/>: its home before the eyes, the head and palms it follows, the two handles and
+        /// the screen spanning them, drawn with <paramref name="picture"/> (its face), the rig's shell and <paramref name="back"/>.
+        /// </summary>
+        internal static void BuildRig(Transform root, string folder, Rig rig, Material picture, Material back)
+        {
+            var home = HeldPropRig.Home(root, DefaultSpawn);
             var leftHome = HeldPropRig.Child(home, "Left home"); leftHome.localPosition = Vector3.left * DefaultWidth / 2;
             var rightHome = HeldPropRig.Child(home, "Right home"); rightHome.localPosition = Vector3.right * DefaultWidth / 2;
             // The head, upright as the avatar stands: what a carried screen faces and what keeps the screen upright.
-            var head = HeldPropRig.Child(root.transform, Head); head.localPosition = DefaultSpawn - FromHead;
+            var head = HeldPropRig.Child(root, Head); head.localPosition = DefaultSpawn - FromHead;
             var follow = head.gameObject.AddComponent<VRCParentConstraint>();
             follow.Sources.Add(new VRCConstraintSource(null, 1));
             follow.IsActive = true; follow.Locked = true;
-            var grips = new[] { Grip(root.transform, LeftGrip, leftHome, head), Grip(root.transform, RightGrip, rightHome, head) };
-            var left = Handle(root.transform, LeftHandle, leftHome, grips, GrabLeftHandle, LeftAtLeft, RightAtLeft);
-            var right = Handle(root.transform, RightHandle, rightHome, grips, GrabRightHandle, LeftAtRight, RightAtRight);
+            var grips = new[] { Grip(root, LeftGrip, leftHome, head), Grip(root, RightGrip, rightHome, head) };
+            var left = Handle(root, LeftHandle, leftHome, grips, rig.GrabLeftHandle, rig.LeftAtLeft, rig.RightAtLeft, rig.HandRadius);
+            var right = Handle(root, RightHandle, rightHome, grips, rig.GrabRightHandle, rig.LeftAtRight, rig.RightAtRight, rig.HandRadius);
 
             // The frame runs from the left handle towards the right one, upright as the left handle is (turned as a palm's
             // Carry frame, never as a wrist); Far sits on the right handle, so its position in the frame is the screen's
@@ -111,24 +145,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Each corner copies the width, turned a quarter up or down and scaled to half the 16:9 height.
             var corners = new[] { Corner(frame, far, "Top left", true), Corner(far, far, "Top right", true), Corner(frame, far, "Bottom left", false), Corner(far, far, "Bottom right", false) };
 
-            var shell = HeldPropRig.Material(folder, "Screen shell", new Color(.055f, .07f, .09f), "VRChat/Mobile/Toon Standard");
-            var accent = HeldPropRig.Material(folder, "Screen accent", Accent, "VRChat/Mobile/Toon Standard");
-            var shader = CopyShader(folder);
-            var picture = PictureMaterial(folder, shader, "Screen picture", video: true);
-            var back = PictureMaterial(folder, shader, "Screen back", video: false);
+            var shell = HeldPropRig.Material(folder, rig.Assets + "Screen shell", new Color(.055f, .07f, .09f), "VRChat/Mobile/Toon Standard");
+            var accent = HeldPropRig.Material(folder, rig.Assets + "Screen accent", Accent, "VRChat/Mobile/Toon Standard");
             // The handles keep their size; the bars show where to grab.
             HeldPropRig.Primitive(frame, "Left bar", PrimitiveType.Capsule, new Vector3(.016f, .06f, .016f), Vector3.left * .024f, accent);
             HeldPropRig.Primitive(far, "Right bar", PrimitiveType.Capsule, new Vector3(.016f, .06f, .016f), Vector3.right * .024f, accent);
             var screen = HeldPropRig.Child(frame, "Screen").gameObject.AddComponent<SkinnedMeshRenderer>();
-            screen.sharedMesh = ScreenMesh(folder, screen.transform, corners);
+            screen.sharedMesh = ScreenMesh(folder, rig.Assets, screen.transform, corners);
             screen.bones = corners; screen.rootBone = frame; screen.quality = SkinQuality.Bone1;
             screen.sharedMaterials = new[] { picture, shell, back };
             screen.localBounds = new Bounds(Vector3.zero, Vector3.one * 8);
             screen.shadowCastingMode = ShadowCastingMode.Off; screen.receiveShadows = false;
-
-            BuildController(root, folder);
-            frame.gameObject.SetActive(false);
-            foreach (var grab in root.GetComponentsInChildren<VRCPhysBone>(true)) grab.enabled = false;
         }
 
         /// <summary>
@@ -154,7 +181,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // measures each source's offset where the handle is: the carried ones keep it, so a screen carried in one hand stays
         // where it was taken; the animator sets the others back to 0, so a handle in a hand sits on its palm. Its short
         // PhysBone chain only reports the grab; nothing follows it.
-        private static Transform Handle(Transform root, string name, Transform home, Transform[] grips, string grab, string leftAt, string rightAt)
+        private static Transform Handle(Transform root, string name, Transform home, Transform[] grips, string grab, string leftAt, string rightAt, float handRadius)
         {
             var handle = HeldPropRig.Child(root, name); handle.position = home.position;
             var follow = handle.gameObject.AddComponent<VRCParentConstraint>();
@@ -168,8 +195,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             HeldPropRig.Child(bone, "Grip").localPosition = Vector3.up * .02f;
             HeldPropRig.GrabChain(bone, .1f, grab, othersGrab: false);
             // Generous, so a grab at the edge of the PhysBone's reach still knows its hand.
-            HeldPropRig.HandContact(handle, "Left hand", leftAt, true, .22f, localOnly: true);
-            HeldPropRig.HandContact(handle, "Right hand", rightAt, false, .22f, localOnly: true);
+            HeldPropRig.HandContact(handle, "Left hand", leftAt, true, handRadius, localOnly: true);
+            HeldPropRig.HandContact(handle, "Right hand", rightAt, false, handRadius, localOnly: true);
             return handle;
         }
 
@@ -188,7 +215,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// The picture, the dark bezel behind it and the idle back, each vertex held by one corner: the bezel and the gaps
         /// between the layers keep their size in metres whatever the screen's.
         /// </summary>
-        private static Mesh ScreenMesh(string folder, Transform renderer, Transform[] corners)
+        private static Mesh ScreenMesh(string folder, string assets, Transform renderer, Transform[] corners)
         {
             float w = DefaultWidth, h = DefaultWidth / Aspect / 2, m = Margin;
             var vertices = new List<Vector3>(); var uv = new List<Vector2>(); var normals = new List<Vector3>(); var weights = new List<BoneWeight>();
@@ -204,7 +231,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 }
             }
             Layer(0, 0, false); Layer(m, .002f, false); Layer(m, .004f, true);
-            var mesh = new Mesh { name = "Hand screen" };
+            var mesh = new Mesh { name = assets.Length > 0 ? assets.Trim() : "Hand screen" };
             mesh.SetVertices(vertices); mesh.SetUVs(0, uv); mesh.SetNormals(normals);
             mesh.subMeshCount = 3;
             // Facing the owner (-Z): top left, top right, bottom right, then the other half; the back the other way round.
@@ -214,7 +241,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             mesh.boneWeights = weights.ToArray();
             mesh.bindposes = corners.Select(c => c.worldToLocalMatrix * renderer.localToWorldMatrix).ToArray();
             mesh.RecalculateBounds();
-            AssetDatabase.CreateAsset(mesh, folder + "/Screen mesh.asset");
+            AssetDatabase.CreateAsset(mesh, folder + "/" + assets + "Screen mesh.asset");
             return mesh;
         }
 

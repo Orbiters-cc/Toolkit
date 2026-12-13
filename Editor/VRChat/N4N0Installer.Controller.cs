@@ -83,7 +83,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <param name="thumbnailBytes">The bytes of each thumbnail the screen keeps, 72 or 128 (<see cref="ScreenThumbnailBytes"/>'s default).</param>
         /// <param name="light">Adds the light's parameters, layer and submenu (<see cref="LightController"/>).</param>
         internal static void BuildController(GameObject root, string folder, int textSync, bool walkBoost = false, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes,
-            bool light = false)
+            bool light = false, bool player = true)
         {
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/N4N0.controller");
             controller.AddParameter(new AnimatorControllerParameter { name = Visible, type = AnimatorControllerParameterType.Bool, defaultBool = true });
@@ -173,6 +173,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
             if (light) LightController(controller, folder, parameters, controls);
             CaptureController(controller, parameters, controls);
+            // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
+            if (player) PlayerController(controller, parameters, controls, textSync);
             FitActionMenu(folder, controls);
             InputParametersOf(parameters);
             MirrorController(controller, parameters);
@@ -183,13 +185,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         /// <summary>
         /// VRChat's Action Menu shows eight controls on a page, and the SDK refuses a menu with more. An N4N0 without options has
-        /// eight since Stay here; its options (Walk boost, Light) go in a submenu, More, and that takes Record along so that
-        /// it fits: what a person reaches for while they stand before their menu stays on the first page.
+        /// eight since Stay here; its options (Walk boost, Light) go in a submenu, More, and that takes Record and the hand
+        /// player along so that it fits: what a person reaches for while they stand before their menu stays on the first page
+        /// (Orbiters - N4N0 opens the hand player itself).
         /// </summary>
         private static void FitActionMenu(string folder, List<VRCExpressionsMenu.Control> controls)
         {
             if (controls.Count <= VRCExpressionsMenu.MAX_CONTROLS) return;
-            var options = controls.Where(c => c.name == "Walk boost" || c.name == "Light" || c.name == "Record").ToList();
+            var options = controls.Where(c => c.name == "Walk boost" || c.name == "Light" || c.name == "Record" || c.name == "Hand player").ToList();
             var menu = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
             menu.controls = options;
             AssetDatabase.CreateAsset(menu, AssetDatabase.GenerateUniqueAssetPath(folder + "/N4N0 more menu.asset"));

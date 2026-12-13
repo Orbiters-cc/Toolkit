@@ -82,9 +82,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// 16 the contact room, Stay here and the screen's place synced. 17 (<see cref="ScreenWithoutBot"/>) the menu without
         /// the bot: N4N0/Visible hides the bot alone, the screen opens and presses with it hidden; no new page. 18
         /// (<see cref="ScreenPackedLayout"/>) the smaller synced set: State and the light's colour on 3 bits each, the
-        /// screen's place and size for everyone else through the text channel; no new page.
+        /// screen's place and size for everyone else through the text channel; no new page. 19 (<see cref="ScreenPlayer"/>)
+        /// the hand player (N4N0Installer.Player); no new page.
         /// </summary>
-        public const int ScreenVersion = ScreenPackedLayout;
+        public const int ScreenVersion = ScreenPlayer;
         /// <summary>
         /// The first screen version whose menu shows without the bot: Show N4N0 (<see cref="Visible"/>) off hides N4N0 on its
         /// tether, its beams and its speech panel, and the screen still opens where it always does, before the eyes, with its

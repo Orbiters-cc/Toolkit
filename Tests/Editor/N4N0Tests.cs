@@ -86,10 +86,10 @@ public class N4N0Tests
                                                                       p.name.StartsWith("N4N0/Capture/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Picture/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Touchpad/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Stick/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Mirror/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/World/", StringComparison.Ordinal) ||
-                                                                      p.name == AvatarGunInstaller.Hit),
-            "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), " +
+                                                                      p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal) || p.name == AvatarGunInstaller.Hit),
+            "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), the hand player's (N4N0HandPlayerTests), " +
             "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the avatar gun receiver's (AvatarGunTests)");
-        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3, parameters.CalcTotalCost(), "Synced bits (screen version 18): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3");
+        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3 + 4, parameters.CalcTotalCost(), "Synced bits (screen version 19): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3, the hand player's 4");
         Assert.AreEqual(N4N0Installer.Bits(8), parameters.CalcTotalCost(), "what N4N0's card says");
 
         // Global in the Full Controller, so VRCFury keeps the names OSC looks for; its own parameters are renamed as usual.
@@ -121,7 +121,7 @@ public class N4N0Tests
                 ("3D picture of people", VRCExpressionsMenu.Control.ControlType.Button, "N4N0/Photo3DPeople"),
                 ("3D picture of the world", VRCExpressionsMenu.Control.ControlType.Button, "N4N0/Photo3DWorld"),
                 ("Call", VRCExpressionsMenu.Control.ControlType.SubMenu, ""),
-                ("Record", VRCExpressionsMenu.Control.ControlType.Toggle, "N4N0/Capture/Record"),
+                ("More", VRCExpressionsMenu.Control.ControlType.SubMenu, ""),
             },
             menu.subMenu.controls.Select(c => (c.name, c.type, c.parameter.name)).ToArray());
 
@@ -161,7 +161,7 @@ public class N4N0Tests
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         N4N0Installer.CreatePrefab(folder, sync);
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
-        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * sync + 3 + 3, parameters.CalcTotalCost());
+        Assert.AreEqual(1 + 3 + 1 + 8 + 8 * sync + 3 + 3 + 4, parameters.CalcTotalCost(), "with the hand player's 4");
         Assert.AreEqual(N4N0Installer.Bits(sync), parameters.CalcTotalCost());
         Assert.AreEqual(sync, parameters.parameters.Count(p => p.name.StartsWith(N4N0Installer.TextSyncPrefix, StringComparison.Ordinal)));
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
@@ -1552,7 +1552,7 @@ public class N4N0Tests
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(N4N0Installer.OptionsFolder + "Text slots 8 + screen in VR/Parameters.asset");
         var version = parameters.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter);
         Assert.AreEqual((VRCExpressionParameters.ValueType.Int, false, false, (float)N4N0Installer.ScreenVersion), (version.valueType, version.networkSynced, version.saved, version.defaultValue));
-        Assert.AreEqual(18, N4N0Installer.ScreenVersion);
+        Assert.AreEqual(19, N4N0Installer.ScreenVersion);
     }
 
     // The Action Menu has room for eight: the two 3D pictures cost one more place, so with both options Walk boost and Light
@@ -1574,7 +1574,7 @@ public class N4N0Tests
             Names("Text slots 8 + walk boost + light", out var both), "All on: 8 controls, the options and Record in More");
         Assert.LessOrEqual(both.controls.Count, VRCExpressionsMenu.MAX_CONTROLS);
         var more = both.controls.Single(c => c.name == "More").subMenu;
-        CollectionAssert.AreEqual(new[] { "Walk boost", "Light", "Record" }, more.controls.Select(c => c.name).ToArray());
+        CollectionAssert.AreEqual(new[] { "Walk boost", "Light", "Record", "Hand player" }, more.controls.Select(c => c.name).ToArray());
         Assert.AreEqual(N4N0Installer.WalkBoost, more.controls[0].subParameters.Single().name, "The radial still sets its parameter");
         Assert.IsNotNull(more.controls[1].subMenu, "Light keeps its own submenu");
         StringAssert.EndsWith("N4N0 more menu.asset", AssetDatabase.GetAssetPath(more), "A saved asset, as a menu that VRCFury merges must be");

@@ -229,7 +229,8 @@ public class N4N0CaptureTests
         // No parameter is also a folder (VRChat's OSCQuery leaves such a parameter out).
         var names = parameters.parameters.Select(p => p.name).ToList();
         Assert.IsFalse(names.Any(a => names.Any(b => b.StartsWith(a + "/", StringComparison.Ordinal))), "a parameter that is also a folder");
-        var record = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "Record");
+        // Under More, with the hand player's toggle (eight controls on the first page).
+        var record = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "More").subMenu.controls.Single(c => c.name == "Record");
         Assert.AreEqual((VRCExpressionsMenu.Control.ControlType.Toggle, N4N0Installer.CaptureRecord), (record.type, record.parameter.name));
 
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");

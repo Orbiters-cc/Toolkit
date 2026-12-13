@@ -377,6 +377,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
             foreach (var (name, value) in values) driver.parameters.Add(new VRC_AvatarParameterDriver.Parameter { name = name, value = value ? 1 : 0 });
         }
 
+        /// <summary>Entering <paramref name="state"/> sets these bools on every client (each its own copy: animator-only bools).</summary>
+        internal static void DriveEverywhere(AnimatorState state, params (string name, bool value)[] values)
+        {
+            var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+            driver.localOnly = false;
+            foreach (var (name, value) in values) driver.parameters.Add(new VRC_AvatarParameterDriver.Parameter { name = name, value = value ? 1 : 0 });
+        }
+
         /// <summary>
         /// The hand keeps hold: any gesture but Neutral (0) and Open (2), which is what a squeezed grip gives on every
         /// controller. Letting go is the first relaxed gesture, not a fully opened hand, so the release follows at once.

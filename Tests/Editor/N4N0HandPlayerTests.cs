@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using Orbiters.Toolkit.Editor.Tests;
+using Orbiters.Toolkit.Editor.VRChat;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
+using VRC.SDK3.Avatars.ScriptableObjects;
+using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.Constraint.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
+using Object = UnityEngine.Object;
+
+// N4N0's hand player (screen version 19): Hand screen's rig under N4N0's names, 4 synced bits, its memory from the text
+// channel (mode, size, tag and QR), its pointers free of every other block, and Hand screen left out of a build that has it.
+public class N4N0HandPlayerTests
+{
+    private TestUndoSandbox sandbox;
+    private string folder;
+    private Scene scene;
+    private PlayableGraph graph;
+    private AnimatorControllerPlayable playable;
+
+    [SetUp]
+    public void SetUp()
+    {
+        sandbox = TestUndoSandbox.Begin();
+        folder = "Assets/__OrbitersN4N0PlayerTest-" + Guid.NewGuid().ToString("N");
+        System.IO.Directory.CreateDirectory(folder);
+        AssetDatabase.ImportAsset(folder);
+        scene = EditorSceneManager.NewPreviewScene();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        if (graph.IsValid()) graph.Destroy();
+        EditorSceneManager.ClosePreviewScene(scene);
+        AssetDatabase.DeleteAsset(folder);
+        sandbox.End();
+    }
+
+    [Test]
+    public void ItIsHandScreensRigUnderN4N0sNamesForFourSyncedBits()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var player = prefab.transform.Find(N4N0Installer.PlayerRoot);
+        Assert.IsNotNull(player, "under Shown, beside the card");
+        Assert.IsTrue(N4N0Installer.HasPlayer(prefab.transform));
+        foreach (var handle in new[] { HandScreenInstaller.LeftHandle, HandScreenInstaller.RightHandle })
+        {
+            var follow = player.Find(handle).GetComponent<VRCParentConstraint>();
+            Assert.AreEqual(HandScreenInstaller.HandleSources, follow.Sources.Count, handle + ": home, both palms, both carried");
+            Assert.IsTrue(follow.RebakeOffsetsWhenUnfrozen);
+        }
+        CollectionAssert.AreEquivalent(new[] { "N4N0/Player/GrabLeft", "N4N0/Player/GrabRight" }, player.GetComponentsInChildren<VRCPhysBone>(true).Select(p => p.parameter));
+        Assert.IsTrue(player.GetComponentsInChildren<VRCPhysBone>(true).All(p => !p.enabled), "the grabs wait off until it opens");
+        var hands = player.GetComponentsInChildren<VRCContactReceiver>(true).ToList();
+        Assert.AreEqual(4, hands.Count);
+        Assert.IsTrue(hands.All(r => r.localOnly && Mathf.Approximately(r.radius, .12f)), "small local receivers: VRChat's contact cells fill up");
+        Assert.IsFalse(HandScreenInstaller.FindAll(prefab).Any(), "never taken for a Hand screen");
+        Assert.IsFalse(player.Find(HandScreenInstaller.Frame).gameObject.activeSelf, "hidden until it opens");
+
+        var screen = prefab.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>();
+        var (face, back) = (screen.sharedMaterials[0], screen.sharedMaterials[2]);
+        Assert.AreEqual("Orbiters/N4N0 Hand Player", face.shader.name);
+        Assert.IsFalse(ShaderUtil.ShaderHasError(face.shader), "the shader compiles");
+        Assert.AreEqual((1f, 0f), (face.GetFloat("_Video"), back.GetFloat("_Video")));
+        Assert.IsNotNull(face.GetTexture("_MainTex"), "a fallback card for hidden shaders");
+        Assert.IsNotNull(face.GetTexture("_Mark"), "N4N0's mark until the QR arrives");
+        Assert.AreEqual("Unlit", face.GetTag("VRCFallback", false));
+        Assert.IsFalse(AssetDatabase.GetDependencies(AssetDatabase.GetAssetPath(prefab), true).Any(p => p.StartsWith("Packages/orbiters.", StringComparison.Ordinal)),
+            "its shader and pictures are in N4N0's folder");
+
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset").parameters;
+        var mine = parameters.Where(p => p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal)).ToList();
+        CollectionAssert.AreEqual(new[] { N4N0Installer.PlayerOpen, N4N0Installer.PlayerHeldLeft, N4N0Installer.PlayerHeldRight, N4N0Installer.PlayerCrossed, N4N0Installer.PlayerDrop },
+            mine.Select(p => p.name).ToArray());
+        CollectionAssert.AreEqual(new[] { true, true, true, true, false }, mine.Select(p => p.networkSynced).ToArray(), "4 synced bits, Drop local");
+        Assert.IsTrue(mine.All(p => p.valueType == VRCExpressionParameters.ValueType.Bool && !p.saved && p.defaultValue == 0));
+        CollectionAssert.AreEqual(N4N0Installer.HandPlayerReserved.ToList(), mine.Where(p => p.networkSynced).Select(p => p.name).ToList(), "the room the budget kept");
+
+        var more = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "More").subMenu;
+        var toggle = more.controls.Single(c => c.name == "Hand player");
+        Assert.AreEqual((VRCExpressionsMenu.Control.ControlType.Toggle, N4N0Installer.PlayerOpen), (toggle.type, toggle.parameter.name));
+        var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
+        Assert.IsTrue(VrcFury.IsGlobalParameter(full, N4N0Installer.PlayerOpen), "OSC finds it by its name");
+    }
+
+    // Contracts n4n0::player: the clear, the first block, how many. Below the place block, past the card's last block, below the
+    // full pictures', and never a screen block.
+    [TestCase(4, 72, 247, 248, 2)]
+    [TestCase(8, 72, 173, 174, 12)]
+    [TestCase(8, 128, 173, 174, 12)]
+    [TestCase(16, 128, 179, 180, 6)]
+    public void ItsPointersAreTheContractsAndFree(int textSync, int thumbnailBytes, int clear, int first, int blocks)
+    {
+        Assert.AreEqual((clear, first, blocks), N4N0Installer.PlayerPointers(textSync));
+        Assert.GreaterOrEqual(blocks * textSync, N4N0Installer.PlayerBytes(textSync), "every byte has a block");
+        var (screenFirst, screenBlocks) = N4N0Installer.ScreenPointers(textSync, thumbnailBytes);
+        var (cardFirst, cardBlocks) = N4N0Installer.CardPointers(textSync, thumbnailBytes, N4N0Installer.CardPictureFits(textSync, thumbnailBytes));
+        var (quiet, settles) = N4N0Installer.PlacePointers(textSync);
+        for (int p = clear; p < first + blocks; p++)
+        {
+            Assert.Greater(p, N4N0Installer.Cells / textSync, "past the text's");
+            Assert.IsFalse(p >= screenFirst && p < screenFirst + screenBlocks, p + ": not a screen block");
+            Assert.GreaterOrEqual(p, cardFirst + cardBlocks, p + ": past the card");
+            Assert.Less(p, quiet, "below the place block");
+            Assert.AreNotEqual(settles, p);
+            if (N4N0Installer.PicturesReachEveryone(textSync, thumbnailBytes)) Assert.Less(p, N4N0Installer.PictureFirstPointer, "below the full pictures'");
+        }
+        Assert.AreEqual(quiet - 1, first + blocks - 1, "its last block right below the place block");
+    }
+
+    // Everyone's client (its owner's too) keeps the memory from the text channel: a block's words while it is pointed at, kept
+    // after, which blocks arrived, the clear emptying it all. The face's flags, tag and QR come from those words.
+    [TestCase(8)]
+    [TestCase(4)]
+    public void ItsMemoryComesThroughTheTextChannel(int textSync)
+    {
+        var root = Play(textSync);
+        var (clear, first, blocks) = N4N0Installer.PlayerPointers(textSync);
+        int words = N4N0Installer.PlayerBytes(textSync) / 2;
+        Tick(3);
+        Assert.AreEqual(0, playable.GetFloat(N4N0Installer.PlayerWord(0)), "world video, default size, before anything");
+
+        // Block 1: my video at 0.9 m with a QR (flags 1 + 2·2 + 8 = 13), tag 0x2A5B (id 42, CRC 0x5B) and the QR's first bytes.
+        int tag = 0x2A5B;
+        var header = new[] { 13, 0, tag & 127, (tag >> 7) & 127, ((tag >> 14) & 3) | 4, 0, 85, 42 };
+        // The header's 8 bytes: one block with 8 values or more, two with 4.
+        int headerBlocks = (header.Length + textSync - 1) / textSync;
+        for (int b = 1; b <= headerBlocks; b++)
+        {
+            Send(first + b - 1, header.Skip((b - 1) * textSync).ToArray());
+            Tick(Lag);
+        }
+        Assert.AreEqual(13, playable.GetFloat(N4N0Installer.PlayerWord(0)), 1e-3f, "flags");
+        // A word adds 256 × its high byte in a float: within 0.01 of it, and the face rounds it (N4N0HandPlayer.shader, Byte).
+        Assert.AreEqual(header[2] + 256 * header[3], playable.GetFloat(N4N0Installer.PlayerWord(1)), .01f, "the tag's low bytes");
+        Assert.AreEqual(header[4], playable.GetFloat(N4N0Installer.PlayerWord(2)), 1e-3f, "the tag's last bits, set");
+        Assert.AreEqual(1, playable.GetFloat(N4N0Installer.PlayerArrived(0)), 1e-3f);
+        if (textSync >= 8) Assert.AreEqual(85 + 256 * 42, playable.GetFloat(N4N0Installer.PlayerWord(3)), .01f, "the QR's first word");
+
+        // The pointer moves on to a text block: what was written stays.
+        Send(1, 99, 99, 99, 99, 99, 99, 99, 99);
+        Tick(Lag);
+        Assert.AreEqual(13, playable.GetFloat(N4N0Installer.PlayerWord(0)), 1e-3f, "kept after its pointer left");
+
+        // Every other block: each word as sent, every block arrived.
+        for (int b = headerBlocks + 1; b <= blocks; b++)
+        {
+            Send(first + b - 1, Enumerable.Range(0, textSync).Select(i => (b * 7 + i) % 128).ToArray());
+            Tick(Lag);
+        }
+        for (int b = headerBlocks + 1; b <= blocks; b++)
+        for (int k = 0; k < textSync / 2; k++)
+        {
+            int j = (b - 1) * textSync / 2 + k;
+            if (j >= words) break;
+            Assert.AreEqual((b * 7 + 2 * k) % 128 + 256 * ((b * 7 + 2 * k + 1) % 128), playable.GetFloat(N4N0Installer.PlayerWord(j)), .01f, "word " + j);
+        }
+        Assert.AreEqual(blocks, Enumerable.Range(0, blocks).Sum(b => playable.GetFloat(N4N0Installer.PlayerArrived(b))), 1e-3f, "every block arrived");
+        Assert.AreEqual(1, Face("_Arrived"), 1e-3f, "the face knows it can draw the QR");
+        Assert.AreEqual(13, Face("_P0"), 1e-3f, "the face's flags");
+
+        // The clear: everything empty again (world video, default size, no tag, no QR).
+        Send(clear);
+        Tick(Lag);
+        Assert.IsTrue(Enumerable.Range(0, words).All(j => Mathf.Abs(playable.GetFloat(N4N0Installer.PlayerWord(j))) < .01f), "cleared");
+        Assert.AreEqual(0, Face("_Arrived"), 1e-3f);
+        Object.DestroyImmediate(root);
+    }
+
+    // The size code sets the home's handles apart (the first is the default), and a new size brings the open player back home
+    // on every client.
+    [Test]
+    public void ASizeCodeOpensItAtThatWidth()
+    {
+        var root = Play(8);
+        var (_, first, _) = N4N0Installer.PlayerPointers(8);
+        var right = root.transform.Find(N4N0Installer.PlayerRoot + "/Spawn/Right home");
+        var left = root.transform.Find(N4N0Installer.PlayerRoot + "/Spawn/Left home");
+        playable.SetBool(N4N0Installer.PlayerOpen, true);
+        Tick(5);
+        Assert.AreEqual(.3f, right.localPosition.x, 1e-4f, "0.6 m before anything arrived");
+        Assert.IsFalse(playable.GetBool(N4N0Installer.PlayerRespawn), "opened at home");
+        for (int code = 1; code < N4N0Installer.PlayerWidths.Length; code++)
+        {
+            Send(first, code << 1, 0, 0, 0, 0, 0, 0, 0);
+            Tick(Lag);
+            Assert.AreEqual(N4N0Installer.PlayerWidths[code] / 2, right.localPosition.x, 1e-4f, "code " + code);
+            Assert.AreEqual(-N4N0Installer.PlayerWidths[code] / 2, left.localPosition.x, 1e-4f);
+            Assert.IsFalse(playable.GetBool(N4N0Installer.PlayerRespawn), "back home, then resting there");
+        }
+        // Mode and QR bits leave the size alone.
+        Send(first, (3 << 1) | 1 | 8, 0, 0, 0, 0, 0, 0, 0);
+        Tick(Lag);
+        Assert.AreEqual(1.3f / 2, right.localPosition.x, 1e-4f);
+        Object.DestroyImmediate(root);
+    }
+
+    // The owner's ruling: an avatar with N4N0's hand player and Hand screen uploads without Hand screen; one whose N4N0 has no
+    // player keeps it. Only build copies change.
+    [Test]
+    public void TheHandPlayerReplacesHandScreenInABuild()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var n4n0Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        string screenFolder = folder + "/Hand screen";
+        System.IO.Directory.CreateDirectory(screenFolder); AssetDatabase.ImportAsset(screenFolder);
+        var screenPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HandScreenInstaller.CreatePrefab(screenFolder));
+        GameObject Avatar(bool player)
+        {
+            var avatar = new GameObject("Avatar");
+            SceneManager.MoveGameObjectToScene(avatar, scene);
+            var n4n0 = Object.Instantiate(n4n0Prefab, avatar.transform);
+            if (!player) Object.DestroyImmediate(n4n0.transform.Find(N4N0Installer.PlayerRoot).gameObject);
+            Object.Instantiate(screenPrefab, avatar.transform);
+            return avatar;
+        }
+        var both = Avatar(true);
+        Assert.AreEqual(1, N4N0Installer.DropHandScreens(both));
+        Assert.IsFalse(HandScreenInstaller.FindAll(both).Any(), "Hand screen left out");
+        Assert.IsTrue(N4N0Installer.HasPlayer(N4N0Installer.FindAll(both).Single()), "the player stays");
+        var older = Avatar(false);
+        Assert.AreEqual(0, N4N0Installer.DropHandScreens(older), "an N4N0 without the player keeps Hand screen");
+        Assert.AreEqual(1, HandScreenInstaller.FindAll(older).Count());
+        Object.DestroyImmediate(both); Object.DestroyImmediate(older);
+    }
+
+    // ---- Helpers ----
+
+    // Values read three updates after their pointer (ValueLag), with room to spare.
+    private static int Lag => N4N0Installer.ValueLag + 6;
+
+    private SkinnedMeshRenderer face;
+
+    private GameObject Play(int textSync)
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, textSync, 72));
+        var root = Object.Instantiate(prefab);
+        SceneManager.MoveGameObjectToScene(root, scene);
+        face = root.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>();
+        graph = PlayableGraph.Create("N4N0 hand player test");
+        controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        current = new int[controller.layers.Length];
+        playable = AnimatorControllerPlayable.Create(graph, controller);
+        AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
+        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
+        playable.SetBool("IsLocal", false);
+        return root;
+    }
+
+    private AnimatorController controller;
+    private int[] current;
+
+    // One animator update at a time, and the SDK drivers of the states it entered, as VRChat runs them: local-only ones on
+    // the owner's client, the others on every client (this one is everyone else's, IsLocal off).
+    private void Tick(int updates)
+    {
+        for (int i = 0; i < updates; i++)
+        {
+            graph.Evaluate(.02f);
+            for (int layer = 0; layer < current.Length; layer++)
+            {
+                int state = playable.GetCurrentAnimatorStateInfo(layer).shortNameHash;
+                if (state == current[layer]) continue;
+                current[layer] = state;
+                var active = controller.layers[layer].stateMachine.states.Select(s => s.state).FirstOrDefault(s => Animator.StringToHash(s.name) == state);
+                if (active == null) continue;
+                foreach (var driver in active.behaviours.OfType<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>())
+                    if (!driver.localOnly || playable.GetBool("IsLocal"))
+                        foreach (var set in driver.parameters) playable.SetBool(set.name, set.value > .5f);
+            }
+        }
+    }
+
+    // The desktop's three steps: pointer 0, the values, the pointer.
+    private void Send(int pointer, params int[] bytes)
+    {
+        int sync = playable.GetParameterCount() > 0 ? Enumerable.Range(0, 16).Count(i => HasFloat(N4N0Installer.TextSync(i))) : 8;
+        playable.SetInteger(N4N0Installer.TextPointer, 0);
+        Tick(2);
+        for (int i = 0; i < sync; i++) playable.SetFloat(N4N0Installer.TextSync(i), Value(i < bytes.Length ? bytes[i] : 0));
+        Tick(2);
+        playable.SetInteger(N4N0Installer.TextPointer, pointer);
+    }
+
+    private bool HasFloat(string name)
+    {
+        for (int i = 0; i < playable.GetParameterCount(); i++)
+            if (playable.GetParameter(i).name == name) return true;
+        return false;
+    }
+
+    private static float Value(int b) => b <= 127 ? b / 127f : (b - 256) / 127f;
+
+    private float Face(string property)
+    {
+        var block = new MaterialPropertyBlock();
+        face.GetPropertyBlock(block);
+        return block.GetFloat(property);
+    }
+}

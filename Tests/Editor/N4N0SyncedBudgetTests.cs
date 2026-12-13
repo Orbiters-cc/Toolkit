@@ -69,7 +69,9 @@ public class N4N0SyncedBudgetTests
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
         int bits = Cost(parameters);
         Assert.AreEqual(N4N0Installer.Bits(textSync) + (light ? N4N0Installer.LightBits : 0), bits, "what N4N0's card says it costs");
-        int withPlayer = bits + N4N0Installer.HandPlayerReserved.Count;
+        // The hand player is built in from screen version 19: its 4 bits are in N4N0's cost.
+        int withPlayer = bits;
+        CollectionAssert.IsSubsetOf(N4N0Installer.HandPlayerReserved.ToList(), parameters.parameters.Where(p => p.networkSynced).Select(p => p.name).ToList(), "the hand player's room is taken by it");
         Assert.LessOrEqual(withPlayer, budget, "N4N0 with the hand player's room within its budget");
         int old = (textSync == 4 ? OldMinimal : light ? OldLight : OldDefault) + HandPlayerAsDesigned;
         Assert.LessOrEqual(withPlayer * 1.45f, old, "a third less than before, the hand player included");
@@ -96,6 +98,7 @@ public class N4N0SyncedBudgetTests
         yield return N4N0Installer.ScreenPlaced; yield return N4N0Installer.ScreenHeldLeft; yield return N4N0Installer.ScreenHeldRight;
         yield return N4N0Installer.CardOut; yield return N4N0Installer.CardHeldLeft; yield return N4N0Installer.CardHeldRight;
         yield return N4N0Installer.Light; yield return N4N0Installer.LightLevel; yield return N4N0Installer.LightStay;
+        foreach (var name in N4N0Installer.HandPlayerReserved) yield return name;
     }
 
     // The numbers stay expression parameters of their own, local, which OSC and the Action Menu set as before; their bits are

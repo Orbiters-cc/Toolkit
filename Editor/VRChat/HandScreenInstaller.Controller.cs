@@ -18,33 +18,29 @@ namespace Orbiters.Toolkit.Editor.VRChat
             public (string, AnimatorConditionMode, float)[] When;
         }
 
-        private static readonly Hold[] Holds =
+        private static Hold[] Holds(Rig rig) => new[]
         {
             // One hand carries the whole screen from where it took it (facing the owner) and leaves the other free to take
             // the second handle.
-            new Hold { Name = "Left hand", Left = CarriedLeft, Right = CarriedLeft, Grabbable = true, When = Held(true, false) },
-            new Hold { Name = "Right hand", Left = CarriedRight, Right = CarriedRight, Grabbable = true, When = Held(false, true) },
+            new Hold { Name = "Left hand", Left = CarriedLeft, Right = CarriedLeft, Grabbable = true, When = Held(rig, true, false) },
+            new Hold { Name = "Right hand", Left = CarriedRight, Right = CarriedRight, Grabbable = true, When = Held(rig, false, true) },
             // Both hands: each handle on a palm, so everyone sees the screen exactly between the owner's hands.
-            new Hold { Name = "Both hands", Left = InLeftHand, Right = InRightHand, When = Held(true, true).Append((Crossed, AnimatorConditionMode.IfNot, 0f)).ToArray() },
-            new Hold { Name = "Both hands crossed", Left = InRightHand, Right = InLeftHand, When = Held(true, true).Append((Crossed, AnimatorConditionMode.If, 0f)).ToArray() },
+            new Hold { Name = "Both hands", Left = InLeftHand, Right = InRightHand, When = Held(rig, true, true).Append((rig.Crossed, AnimatorConditionMode.IfNot, 0f)).ToArray() },
+            new Hold { Name = "Both hands crossed", Left = InRightHand, Right = InLeftHand, When = Held(rig, true, true).Append((rig.Crossed, AnimatorConditionMode.If, 0f)).ToArray() },
         };
 
-        private static (string, AnimatorConditionMode, float)[] Held(bool left, bool right) => new[]
+        private static (string, AnimatorConditionMode, float)[] Held(Rig rig, bool left, bool right) => new[]
         {
-            (HeldLeft, left ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f),
-            (HeldRight, right ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f)
+            (rig.HeldLeft, left ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f),
+            (rig.HeldRight, right ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f)
         };
 
         internal static void BuildController(GameObject root, string folder)
         {
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Hand screen.controller");
-            foreach (var parameter in new[] { Enabled, HeldLeft, HeldRight, Crossed, Drop, GrabLeftHandle + "_IsGrabbed", GrabRightHandle + "_IsGrabbed",
-                LeftAtLeft, RightAtLeft, LeftAtRight, RightAtRight, "IsLocal" })
-                controller.AddParameter(parameter, AnimatorControllerParameterType.Bool);
-            controller.AddParameter("GestureLeft", AnimatorControllerParameterType.Int);
-            controller.AddParameter("GestureRight", AnimatorControllerParameterType.Int);
-            Placement(controller);
-            OwnerGrip(controller);
+            AddRigParameters(controller, ScreenRig);
+            Placement(controller, controller.layers[0].stateMachine, ScreenRig);
+            OwnerGrip(controller, ScreenRig);
             Install(root, folder, controller, MenuPath, "Screen menu", new List<VRCExpressionsMenu.Control>
             {
                 Control("Show screen", VRCExpressionsMenu.Control.ControlType.Toggle, Enabled),
@@ -52,45 +48,75 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }, new[] { Parameter(Enabled), Parameter(HeldLeft), Parameter(HeldRight), Parameter(Crossed), Parameter(Drop, synced: false) });
         }
 
+        /// <summary>
+        /// The rig's layers in another prop's controller (N4N0's hand player): where the handles are and its owner's grip,
+        /// under <see cref="Rig.Layers"/>' names, its animator parameters added where missing. The expression parameters are
+        /// the caller's.
+        /// </summary>
+        internal static void RigLayers(AnimatorController controller, Rig rig)
+        {
+            AddRigParameters(controller, rig);
+            Placement(controller, Layer(controller, rig.Layers + "Place"), rig);
+            OwnerGrip(controller, rig);
+        }
+
+        private static void AddRigParameters(AnimatorController controller, Rig rig)
+        {
+            var bools = new List<string> { rig.Enabled, rig.HeldLeft, rig.HeldRight, rig.Crossed, rig.Drop, rig.GrabLeftHandle + "_IsGrabbed", rig.GrabRightHandle + "_IsGrabbed",
+                rig.LeftAtLeft, rig.RightAtLeft, rig.LeftAtRight, rig.RightAtRight, "IsLocal" };
+            if (rig.Respawn != null) bools.Add(rig.Respawn);
+            foreach (var parameter in bools)
+                if (!controller.parameters.Any(p => p.name == parameter)) controller.AddParameter(parameter, AnimatorControllerParameterType.Bool);
+            foreach (var gesture in new[] { "GestureLeft", "GestureRight" })
+                if (!controller.parameters.Any(p => p.name == gesture)) controller.AddParameter(gesture, AnimatorControllerParameterType.Int);
+        }
+
         // ---- Where the handles are: at home, dropped in the world, or carried ----
 
-        private static void Placement(AnimatorController controller)
+        private static void Placement(AnimatorController controller, AnimatorStateMachine machine, Rig rig)
         {
-            var machine = controller.layers[0].stateMachine;
-            var off = State(controller, machine, "Off", Pose(false, false, 0, 0, false, toHome: true));
-            var spawn = State(controller, machine, "Spawn", Pose(true, false, 0, 0, true, toHome: true));
-            var dropped = State(controller, machine, "Dropped", Pose(true, true, 0, 0, true));
-            var held = Holds.Select(h => State(controller, machine, h.Name, Pose(true, false, h.Left, h.Right, h.Grabbable))).ToArray();
+            var holds = Holds(rig);
+            var off = State(controller, machine, "Off", Pose(rig, false, false, 0, 0, false, toHome: true));
+            var spawn = State(controller, machine, "Spawn", Pose(rig, true, false, 0, 0, true, toHome: true));
+            var dropped = State(controller, machine, "Dropped", Pose(rig, true, true, 0, 0, true));
+            var held = holds.Select(h => State(controller, machine, h.Name, Pose(rig, true, false, h.Left, h.Right, h.Grabbable))).ToArray();
             // One update world-frozen before another hold: unfreezing measures where each handle is from its new source, so
             // a screen carried in one hand keeps its place (handles on a palm go onto it the next update).
-            var caught = Holds.Select(h => State(controller, machine, h.Name + " catch", Pose(true, true, h.Left, h.Right, false))).ToArray();
+            var caught = holds.Select(h => State(controller, machine, h.Name + " catch", Pose(rig, true, true, h.Left, h.Right, false))).ToArray();
             machine.defaultState = off;
-            Transition(off, spawn, (Enabled, AnimatorConditionMode.If, 0));
+            Transition(off, spawn, (rig.Enabled, AnimatorConditionMode.If, 0));
             foreach (var state in new[] { spawn, dropped }.Concat(held).Concat(caught))
-                Transition(state, off, (Enabled, AnimatorConditionMode.IfNot, 0));
+                Transition(state, off, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
+            if (rig.Respawn != null)
+            {
+                // A new size: back home before its owner's eyes, at that size (a desktop user cannot stretch it by hand).
+                DriveEverywhere(spawn, (rig.Respawn, false));
+                foreach (var state in new[] { dropped }.Concat(held).Concat(caught))
+                    Transition(state, spawn, (rig.Enabled, AnimatorConditionMode.If, 0), (rig.Respawn, AnimatorConditionMode.If, 0));
+            }
             // The next update: the handles are home, then they wait there world-fixed.
-            Transition(spawn, dropped, (Enabled, AnimatorConditionMode.If, 0));
-            var none = Held(false, false);
-            for (int i = 0; i < Holds.Length; i++)
+            Transition(spawn, dropped, (rig.Enabled, AnimatorConditionMode.If, 0));
+            var none = Held(rig, false, false);
+            for (int i = 0; i < holds.Length; i++)
             {
                 // Dropped is already frozen.
-                Transition(dropped, held[i], Holds[i].When);
-                Transition(caught[i], held[i], Holds[i].When);
-                for (int j = 0; j < Holds.Length; j++)
-                    if (j != i) { Transition(held[j], caught[i], Holds[i].When); Transition(caught[j], caught[i], Holds[i].When); }
+                Transition(dropped, held[i], holds[i].When);
+                Transition(caught[i], held[i], holds[i].When);
+                for (int j = 0; j < holds.Length; j++)
+                    if (j != i) { Transition(held[j], caught[i], holds[i].When); Transition(caught[j], caught[i], holds[i].When); }
                 Transition(held[i], dropped, none);
                 Transition(caught[i], dropped, none);
             }
         }
 
-        private static AnimationClip Pose(bool visible, bool frozen, int left, int right, bool grabbable, bool toHome = false)
+        private static AnimationClip Pose(Rig rig, bool visible, bool frozen, int left, int right, bool grabbable, bool toHome = false)
         {
             var clip = new AnimationClip();
             // Unfreezing measures every source's offset where the handle is. On a palm, a handle sits on it whatever was
             // measured; back home, on its home again. The carried sources are never animated: they keep the offsets measured
             // where the screen was taken.
             var onSource = toHome ? new[] { AtHome, InLeftHand, InRightHand } : new[] { InLeftHand, InRightHand };
-            foreach (var (handle, holder) in new[] { (LeftHandle, left), (RightHandle, right) })
+            foreach (var (handle, holder) in new[] { (rig.Prefix + LeftHandle, left), (rig.Prefix + RightHandle, right) })
             {
                 foreach (int source in onSource)
                 foreach (string offset in new[] { "ParentPositionOffset", "ParentRotationOffset" })
@@ -101,7 +127,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     Curve(clip, handle, typeof(VRCParentConstraint), "Sources.source" + source + ".Weight", source == holder ? 1 : 0);
                 Curve(clip, handle + "/Grab", typeof(VRCPhysBone), "m_Enabled", grabbable ? 1 : 0);
             }
-            Curve(clip, Frame, typeof(GameObject), "m_IsActive", visible ? 1 : 0);
+            Curve(clip, rig.Prefix + Frame, typeof(GameObject), "m_IsActive", visible ? 1 : 0);
             return clip;
         }
 
@@ -113,19 +139,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// The contacts tell which hand took which handle. While one hand holds the screen, the other takes the other
         /// handle to stretch it; relaxing a hand lets go.
         /// </summary>
-        private static void OwnerGrip(AnimatorController controller)
+        private static void OwnerGrip(AnimatorController controller, Rig rig)
         {
-            var machine = Layer(controller, "Owner grip");
+            var machine = Layer(controller, rig.Layers + "Owner grip");
             var free = State(controller, machine, "Free", new AnimationClip());
-            Drive(free, (HeldLeft, false), (HeldRight, false), (Crossed, false));
+            Drive(free, (rig.HeldLeft, false), (rig.HeldRight, false), (rig.Crossed, false));
             var both = State(controller, machine, "Hold both", new AnimationClip());
-            Drive(both, (HeldLeft, true), (HeldRight, true), (Crossed, false));
+            Drive(both, (rig.HeldLeft, true), (rig.HeldRight, true), (rig.Crossed, false));
             var crossed = State(controller, machine, "Hold both crossed", new AnimationClip());
-            Drive(crossed, (HeldLeft, true), (HeldRight, true), (Crossed, true));
+            Drive(crossed, (rig.HeldLeft, true), (rig.HeldRight, true), (rig.Crossed, true));
             machine.defaultState = free;
             var hands = new[] { (left: true, name: "left", gesture: "GestureLeft"), (left: false, name: "right", gesture: "GestureRight") };
-            var handles = new[] { (left: true, name: "left", grabbed: GrabLeftHandle + "_IsGrabbed"), (left: false, name: "right", grabbed: GrabRightHandle + "_IsGrabbed") };
-            string At(bool leftHand, bool leftHandle) => leftHand ? (leftHandle ? LeftAtLeft : LeftAtRight) : (leftHandle ? RightAtLeft : RightAtRight);
+            var handles = new[] { (left: true, name: "left", grabbed: rig.GrabLeftHandle + "_IsGrabbed"), (left: false, name: "right", grabbed: rig.GrabRightHandle + "_IsGrabbed") };
+            string At(bool leftHand, bool leftHandle) => leftHand ? (leftHandle ? rig.LeftAtLeft : rig.LeftAtRight) : (leftHandle ? rig.RightAtLeft : rig.RightAtRight);
             // One hand on one handle. The hand that picked the screen up may keep its native grab (Touch only lets go of it
             // on a full fist), so the other hand counts as soon as it takes the other handle: that grab is never the first one.
             var holding = new AnimatorState[2, 2];
@@ -133,12 +159,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
             foreach (var handle in handles)
             {
                 var state = State(controller, machine, "Hold " + hand.name + " at " + handle.name + " handle", new AnimationClip());
-                Drive(state, (HeldLeft, hand.left), (HeldRight, !hand.left), (Crossed, false));
+                Drive(state, (rig.HeldLeft, hand.left), (rig.HeldRight, !hand.left), (rig.Crossed, false));
                 holding[hand.left ? 0 : 1, handle.left ? 0 : 1] = state;
-                Transition(free, state, new[] { ("IsLocal", AnimatorConditionMode.If, 0f), (Enabled, AnimatorConditionMode.If, 0f), (Drop, AnimatorConditionMode.IfNot, 0f),
+                Transition(free, state, new[] { ("IsLocal", AnimatorConditionMode.If, 0f), (rig.Enabled, AnimatorConditionMode.If, 0f), (rig.Drop, AnimatorConditionMode.IfNot, 0f),
                     (handle.grabbed, AnimatorConditionMode.If, 0f), (At(hand.left, handle.left), AnimatorConditionMode.If, 0f) }.Concat(Gripping(hand.gesture)).ToArray());
-                Transition(state, free, (Enabled, AnimatorConditionMode.IfNot, 0));
-                Transition(state, free, (Drop, AnimatorConditionMode.If, 0));
+                Transition(state, free, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
+                Transition(state, free, (rig.Drop, AnimatorConditionMode.If, 0));
                 LetGo(state, free, hand.gesture);
                 // Crossed when the left hand ends up on the right handle.
                 var other = handles[handle.left ? 1 : 0];
@@ -147,8 +173,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
             foreach (var (state, isCrossed) in new[] { (both, false), (crossed, true) })
             {
-                Transition(state, free, (Enabled, AnimatorConditionMode.IfNot, 0));
-                Transition(state, free, (Drop, AnimatorConditionMode.If, 0));
+                Transition(state, free, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
+                Transition(state, free, (rig.Drop, AnimatorConditionMode.If, 0));
                 foreach (float relaxed in new[] { 0f, 2f }) LetGo(state, free, "GestureLeft", ("GestureRight", AnimatorConditionMode.Equals, relaxed));
                 // One hand lets go: the other carries the whole screen again, from the handle it holds.
                 LetGo(state, holding[0, isCrossed ? 1 : 0], "GestureRight");

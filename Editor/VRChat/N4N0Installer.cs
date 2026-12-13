@@ -213,6 +213,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Its files in N4N0's folder, which a gallery package carries.
             AddScreen(root.transform, folder, thumbnailBytes);
             panel.gameObject.SetActive(false);
+            // The hand player (N4N0Installer.Player), after the controller made N4N0's icon it shows.
+            AddPlayer(root.transform, folder);
             // Quest's N4N0, which mobile builds keep instead (N4N0Installer.Mobile).
             AddMobile(root.transform, folder, model, material);
             // The capture kit and camera rig Orbiters - N4N0 records with (N4N0Installer.Capture).
@@ -299,6 +301,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             BindPointers(n4n0, avatar, animator, size);
             FitRoom(n4n0, size);
             BindCardHands(n4n0, animator, size);
+            BindPlayer(n4n0, avatar);
             FitLight(n4n0);
             BindMobile(n4n0, avatar, bone, eyes, size);
             AvatarGunInstaller.BindReceiver(n4n0, avatar);

@@ -36,6 +36,8 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
         public int N4N0Screen;
         /// <summary>The N4N0 prop's own version (its release in My Avatar's gallery), when known.</summary>
         public string N4N0Version;
+        /// <summary>Whether the N4N0 prop has its hand player (<see cref="N4N0Installer.PlayerOpen"/>, screen version 19).</summary>
+        public bool N4N0Player;
         /// <summary>
         /// The assets of My Avatar's gallery the avatar carries (their installation receipts, as the build started): Orbiters -
         /// N4N0 shows their newer releases in its Unity projects tab, with Update &amp; upload.
@@ -148,6 +150,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
                     var version = manifest.Parameters.FirstOrDefault(p => p.Name == N4N0Installer.ScreenVersionParameter);
                     manifest.N4N0Screen = version != null ? Mathf.RoundToInt(version.Default) : 2;
                 }
+                manifest.N4N0Player = manifest.Parameters.Any(p => p.Name == N4N0Installer.PlayerOpen);
             }
             return manifest;
         }
@@ -280,6 +283,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
                     json.WritePropertyName("text_sync"); json.WriteValue(N4N0TextSync.Value);
                     if (N4N0Screen > 0) { json.WritePropertyName("screen"); json.WriteValue(N4N0Screen); }
                     if (!string.IsNullOrEmpty(N4N0Version)) { json.WritePropertyName("version"); json.WriteValue(N4N0Version); }
+                    if (N4N0Player) { json.WritePropertyName("player"); json.WriteValue(true); }
                     json.WriteEndObject();
                 }
                 json.WriteEndObject();
