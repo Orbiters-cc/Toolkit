@@ -185,9 +185,24 @@ namespace Orbiters.Toolkit.Editor.VRChat.Parameters
             return bits;
         }
 
+        /// <summary>
+        /// The synced bits a parameter type costs, as VRChat counts them: Parameter.GetBitWidthByType from SDK 3.10.6
+        /// (TypeCost is obsolete there and before, a compile warning in every project), TypeCost on older SDKs.
+        /// </summary>
+        public static int Bits(VRCExpressionParameters.ValueType type)
+        {
+#if ORBITERS_VRCSDK_3_10_6_OR_NEWER
+            return new VRCExpressionParameters.Parameter { valueType = type }.GetBitWidthByType();
+#else
+#pragma warning disable CS0618
+            return VRCExpressionParameters.TypeCost(type);
+#pragma warning restore CS0618
+#endif
+        }
+
         private static int Add(List<Synced> parameters, VRCExpressionParameters.ValueType type, Dictionary<string, MenuUse> uses, string name)
         {
-            int cost = VRCExpressionParameters.TypeCost(type);
+            int cost = Bits(type);
             parameters.Add(new Synced { Cost = cost, Bool = type == VRCExpressionParameters.ValueType.Bool,
                 Menu = name != null && uses.TryGetValue(name, out var use) ? use : MenuUse.None });
             return cost;

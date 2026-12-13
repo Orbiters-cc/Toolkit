@@ -165,8 +165,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var parameters = FullController(n4n0, out _)?.parameters;
             if (parameters == null) return (0, false, false, DefaultThumbnailBytes, false);
             var thumbnails = parameters.parameters.FirstOrDefault(p => p.name == ScreenThumbnailBytes);
+            // A size N4N0 doesn't offer (the parameter's default changed or lost) reads as the default: SetOptions takes
+            // only offered sizes, and every option change passes the current size on.
+            int bytes = thumbnails != null ? Mathf.RoundToInt(thumbnails.defaultValue) : DefaultThumbnailBytes;
+            if (!OfferedThumbnailBytes.Contains(bytes)) bytes = DefaultThumbnailBytes;
             return (parameters.parameters.Count(p => p.name != null && p.name.StartsWith(TextSyncPrefix, StringComparison.Ordinal)), parameters.parameters.Any(p => p.name == WalkBoost),
-                parameters.parameters.Any(p => p.name == ScreenReplace && p.defaultValue > .5f), thumbnails != null ? Mathf.RoundToInt(thumbnails.defaultValue) : DefaultThumbnailBytes,
+                parameters.parameters.Any(p => p.name == ScreenReplace && p.defaultValue > .5f), bytes,
                 parameters.parameters.Any(p => p.name == Light));
         }
 

@@ -154,6 +154,47 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.IsNull(IssueReporting.OwnerOf(all, unityLogs, LogType.Warning), "Unity's own message.");
         }
 
+        // Unity's own messages about the person's assets, made inside a Unity call a tool made (an animator's validation
+        // while its clips are read, the texture compressor, the FBX importer): their stack trace has no Debug.Log frame,
+        // only the tool's code. They were sent as the tool's errors; they go to its trail only.
+        [Test]
+        public void UnitysOwnMessagesDuringAToolsCallAreNotItsReports()
+        {
+            var myAvatar = Tool("My Avatar", "Orbiters.MyAvatar");
+            const string animatorValidation =
+                "UnityEngine.StackTraceUtility:ExtractStackTrace ()\n" +
+                "Orbiters.MyAvatar.Editor.Optimization.OptimizationEstimate:Kept (UnityEngine.GameObject,bool) (at ./Packages/orbiters.myavatar/Editor/Optimization/OptimizationEstimate.cs:729)\n" +
+                "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n";
+            const string fullNative =
+                "0x00007FF6A1B2C3D4 (Unity) StackWalker::GetCurrentCallstack\n" +
+                "0x00007FF6A1B2C3D5 (Unity) AnimatorController::ValidateBlendTree\n" +
+                "0x000001A2B3C4D5E6 (Mono JIT Code) (wrapper managed-to-native) UnityEngine.RuntimeAnimatorController:get_animationClips ()\n" +
+                "0x000001A2B3C4D5E7 (Mono JIT Code) [OptimizationEstimate.cs:729] Orbiters.MyAvatar.Editor.Optimization.OptimizationEstimate:Kept ()\n";
+            const string logged =
+                "UnityEngine.Debug:LogWarning (object)\n" +
+                "Orbiters.MyAvatar.Editor.Optimization.UploadTextures:Creatable () (at ./Packages/orbiters.myavatar/Editor/Optimization/UploadTextures.cs:235)\n";
+            const string throws = "  at Orbiters.MyAvatar.Editor.Painter.Apply () [0x00000] in <abcdef>:0";
+
+            const string blendTree = "BlendTree \"FT Local Root\" in state \"FT Local Root (DO NOT EDIT)\" in Controller \"FX - Face Tracking - UE Blendshapes\" uses parameter \"OSCm/Smooth/FT/v2/JawOpen\" which does not exist.";
+            const string compressor = "Compressed TextureFormat RGB Compressed DXT1|BC1 requires a texture size that is a multiple of 4";
+            Assert.True(IssueStackTrace.FromUnity(animatorValidation, false));
+            Assert.True(IssueStackTrace.FromUnity(fullNative, false));
+            Assert.False(myAvatar.IsOwnLog(blendTree, animatorValidation, LogType.Error), "Unity's message about the person's controller.");
+            Assert.False(myAvatar.IsOwnLog(blendTree, fullNative, LogType.Error));
+            Assert.False(myAvatar.IsOwnLog("ImportFBX Warnings: …", animatorValidation, LogType.Warning), "Unity's warnings during a call: trail only.");
+            // Unity's error about how the tool called it (the size My Avatar asked the compressor for) is the tool's bug.
+            Assert.True(myAvatar.IsOwnLog(compressor, animatorValidation, LogType.Error), "Unity's error about the call stays the tool's report.");
+            Assert.True(myAvatar.IsOwnLog(animatorValidation, LogType.Error), "Without the message, Unity's error stays a report.");
+            Assert.AreSame(myAvatar, IssueReporting.OwnerOf(new[] { myAvatar }, animatorValidation, LogType.Error), "Still the tool's trail.");
+
+            Assert.False(IssueStackTrace.FromUnity(logged, false));
+            Assert.True(myAvatar.IsOwnLog(logged, LogType.Warning), "A log the tool made is its own.");
+            Assert.False(IssueStackTrace.FromUnity(throws, true));
+            Assert.True(myAvatar.IsOwnLog(throws, LogType.Exception), "An exception is its thrower's.");
+            Assert.False(IssueStackTrace.FromUnity("UnityEngine.Debug:LogAssertion (object)\nOrbiters.MyAvatar.Sample:Run ()", false));
+            Assert.False(IssueStackTrace.FromUnity(string.Empty, false));
+        }
+
         [Test]
         public void TestsLogsAreNoOnes()
         {
