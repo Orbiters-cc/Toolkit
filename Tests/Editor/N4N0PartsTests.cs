@@ -22,12 +22,15 @@ public sealed class N4N0PartsTests
 {
     private TestUndoSandbox sandbox;
     private string folder;
+    // The folder of the N4N0 a test reads: its own, or the shared one (Made).
+    private string madeIn;
     private Scene scene;
 
     [SetUp] public void SetUp()
     {
         sandbox = TestUndoSandbox.Begin();
         folder = "Assets/__OrbitersN4N0PartsTest-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        madeIn = folder;
         scene = EditorSceneManager.NewPreviewScene();
     }
 
@@ -39,6 +42,21 @@ public sealed class N4N0PartsTests
         AssetDatabase.DeleteAsset(ItemParts.VariantsFolder + "/N4N0 parts test");
         if (AssetDatabase.IsValidFolder(ItemParts.VariantsFolder) && !Directory.EnumerateFileSystemEntries(ItemParts.VariantsFolder).Any()) AssetDatabase.DeleteAsset(ItemParts.VariantsFolder);
         sandbox.End();
+        SharedN4N0.CheckUnchanged();
+    }
+
+    // The shared N4N0 (SharedN4N0) for a test that only reads it; its files are then madeIn's.
+    private string Made(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes)
+    {
+        string path = SharedN4N0.Prefab(textSync, thumbnailBytes);
+        madeIn = SharedN4N0.FolderOf(path);
+        return path;
+    }
+
+    // This test's own folder, for files it makes beside the shared N4N0.
+    private void Own()
+    {
+        if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", folder.Substring("Assets/".Length));
     }
 
     private GameObject Place(GameObject prefab)
@@ -54,9 +72,9 @@ public sealed class N4N0PartsTests
     [Test] public void N4N0CarriesItsPartsAndTheirBaseVariants()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         string partsPath = ItemParts.PathFor(AssetDatabase.GetAssetPath(prefab));
-        Assert.AreEqual(folder + "/N4N0.parts.json", partsPath);
+        Assert.AreEqual(madeIn + "/N4N0.parts.json", partsPath);
         var problems = new List<string>();
         var definition = ItemParts.Read(partsPath, prefab, problems);
         Assert.IsNotNull(definition);
@@ -72,11 +90,11 @@ public sealed class N4N0PartsTests
         var facts = ItemParts.Measure(model, prefab.transform.Find(model.slots[0].paths[0]).GetComponent<SkinnedMeshRenderer>().sharedMesh);
         Assert.LessOrEqual(facts.Triangles, model.maxTriangles, "the base model is within its own part's limits");
         Assert.LessOrEqual(facts.Radius, model.maxRadius);
-        var bytes = File.ReadAllBytes(folder + "/" + N4N0Installer.PartsFolderName + "/model-n4n0.png");
+        var bytes = File.ReadAllBytes(madeIn + "/" + N4N0Installer.PartsFolderName + "/model-n4n0.png");
         Assert.IsTrue(ItemParts.PictureSize(bytes, out int w, out int h) && w == 512 && h == 512, "the model's picture, 512 × 512");
         // What a package of N4N0 carries: the base files and their pictures.
         var assets = ItemParts.AssetsOf(partsPath, definition);
-        CollectionAssert.IsSubsetOf(new[] { "theme-modern.json", "theme-retro.json", "model-n4n0.json", "model-n4n0.png" }.Select(f => folder + "/" + N4N0Installer.PartsFolderName + "/" + f), assets);
+        CollectionAssert.IsSubsetOf(new[] { "theme-modern.json", "theme-retro.json", "model-n4n0.json", "model-n4n0.png" }.Select(f => madeIn + "/" + N4N0Installer.PartsFolderName + "/" + f), assets);
         var translation = definition.Find("translation");
         if (translation != null) Assert.Greater(ItemParts.Bases(partsPath, translation).Count, 1);
     }
@@ -96,7 +114,7 @@ public sealed class N4N0PartsTests
     [UnityTest] public IEnumerator TheMenuThemeGivesTheScreenItsOwnMaterials()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var placed = Place(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder)));
+        var placed = Place(AssetDatabase.LoadAssetAtPath<GameObject>(Made()));
         var theme = ItemParts.Of(placed).Single(p => p.Part.key == "theme");
         Assert.AreEqual("Modern", theme.Current.name);
         Assert.IsFalse(theme.Current.Recorded);

@@ -23,6 +23,8 @@ public class N4N0HandPlayerTests
 {
     private TestUndoSandbox sandbox;
     private string folder;
+    // The folder of the N4N0 a test reads: its own, or the shared one (Made).
+    private string madeIn;
     private Scene scene;
     private PlayableGraph graph;
     private AnimatorControllerPlayable playable;
@@ -32,6 +34,7 @@ public class N4N0HandPlayerTests
     {
         sandbox = TestUndoSandbox.Begin();
         folder = "Assets/__OrbitersN4N0PlayerTest-" + Guid.NewGuid().ToString("N");
+        madeIn = folder;
         System.IO.Directory.CreateDirectory(folder);
         AssetDatabase.ImportAsset(folder);
         scene = EditorSceneManager.NewPreviewScene();
@@ -44,13 +47,28 @@ public class N4N0HandPlayerTests
         EditorSceneManager.ClosePreviewScene(scene);
         AssetDatabase.DeleteAsset(folder);
         sandbox.End();
+        SharedN4N0.CheckUnchanged();
+    }
+
+    // The shared N4N0 (SharedN4N0) for a test that only reads it; its files are then madeIn's.
+    private string Made(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes)
+    {
+        string path = SharedN4N0.Prefab(textSync, thumbnailBytes);
+        madeIn = SharedN4N0.FolderOf(path);
+        return path;
+    }
+
+    // This test's own folder, for files it makes beside the shared N4N0.
+    private void Own()
+    {
+        if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", folder.Substring("Assets/".Length));
     }
 
     [Test]
     public void ItIsHandScreensRigUnderN4N0sNamesForFourSyncedBits()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var player = prefab.transform.Find(N4N0Installer.PlayerRoot);
         Assert.IsNotNull(player, "under Shown, beside the card");
         Assert.IsTrue(N4N0Installer.HasPlayer(prefab.transform));
@@ -85,7 +103,7 @@ public class N4N0HandPlayerTests
         Assert.IsFalse(AssetDatabase.GetDependencies(AssetDatabase.GetAssetPath(prefab), true).Any(p => p.StartsWith("Packages/orbiters.", StringComparison.Ordinal)),
             "its shader and pictures are in N4N0's folder");
 
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset").parameters;
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset").parameters;
         var mine = parameters.Where(p => p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal)).ToList();
         CollectionAssert.AreEqual(new[] { N4N0Installer.PlayerOpen, N4N0Installer.PlayerHeldLeft, N4N0Installer.PlayerHeldRight, N4N0Installer.PlayerCrossed, N4N0Installer.PlayerDrop },
             mine.Select(p => p.name).ToArray());
@@ -93,7 +111,7 @@ public class N4N0HandPlayerTests
         Assert.IsTrue(mine.All(p => p.valueType == VRCExpressionParameters.ValueType.Bool && !p.saved && p.defaultValue == 0));
         CollectionAssert.AreEqual(N4N0Installer.HandPlayerReserved.ToList(), mine.Where(p => p.networkSynced).Select(p => p.name).ToList(), "the room the budget kept");
 
-        var more = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "More").subMenu;
+        var more = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(madeIn + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "More").subMenu;
         var toggle = more.controls.Single(c => c.name == "Hand player");
         Assert.AreEqual((VRCExpressionsMenu.Control.ControlType.Toggle, N4N0Installer.PlayerOpen), (toggle.type, toggle.parameter.name));
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
@@ -231,7 +249,8 @@ public class N4N0HandPlayerTests
     public void TheHandPlayerReplacesHandScreenInABuild()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var n4n0Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var n4n0Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+        Own();
         string screenFolder = folder + "/Hand screen";
         System.IO.Directory.CreateDirectory(screenFolder); AssetDatabase.ImportAsset(screenFolder);
         var screenPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HandScreenInstaller.CreatePrefab(screenFolder));
@@ -260,7 +279,7 @@ public class N4N0HandPlayerTests
     public void AnN4N0WithoutThePlayerChangesOptionsWithoutIt()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         PrefabUtility.UnpackPrefabInstance(placed, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
         Object.DestroyImmediate(placed.transform.Find(N4N0Installer.PlayerRoot).gameObject);
@@ -286,12 +305,12 @@ public class N4N0HandPlayerTests
     private GameObject Play(int textSync)
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, textSync, 72));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made(textSync, 72));
         var root = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(root, scene);
         face = root.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>();
         graph = PlayableGraph.Create("N4N0 hand player test");
-        controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         current = new int[controller.layers.Length];
         playable = AnimatorControllerPlayable.Create(graph, controller);
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
