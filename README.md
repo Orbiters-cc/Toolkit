@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.20 — 2026-12-14
+
+- Error reports leave out Unity's messages about transitions in an avatar's own animator controllers.
+
 ## 0.5.19 — 2026-12-13
 
 - **N4N0 takes 87 of an avatar's 256 synced parameter bits instead of 121** (100 instead of 139 with the light, 55
