@@ -6,6 +6,9 @@
 // _Arrived is the share of its blocks received since the last clear (the QR is drawn whole or not at all). Pure luma, unlit,
 // below bloom thresholds: grading, tonemapping and bloom cannot move the marks. Viewers who hide custom shaders see the
 // unlit fallback: _MainTex, N4N0's mark and orbiters.cc/n4n0. N4N0Installer copies this file into N4N0's folder.
+// World video with no picture from the world (no player, or one that does not share it): its owner (_Local, from IsLocal)
+// sees the card with the "no world video" tag (0x165, id 0, the CRC's bits turned over: never a broadcast's), so Orbiters -
+// N4N0 finds the screen and says why there instead; everyone else sees the quiet idle screen.
 Shader "Orbiters/N4N0 Hand Player"
 {
     Properties
@@ -16,6 +19,7 @@ Shader "Orbiters/N4N0 Hand Player"
         _Accent ("Idle accent", Color) = (0.1, 0.85, 1, 1)
         [ToggleUI] _Video ("The face (off: the back)", Float) = 1
         _Arrived ("Share of the memory's blocks received", Float) = 0
+        [ToggleUI] _Local ("Its owner's own client", Float) = 0
         _P0 ("", Float) = 0 _P1 ("", Float) = 0 _P2 ("", Float) = 0 _P3 ("", Float) = 0 _P4 ("", Float) = 0 _P5 ("", Float) = 0
         _P6 ("", Float) = 0 _P7 ("", Float) = 0 _P8 ("", Float) = 0 _P9 ("", Float) = 0 _P10 ("", Float) = 0 _P11 ("", Float) = 0
         _P12 ("", Float) = 0 _P13 ("", Float) = 0 _P14 ("", Float) = 0 _P15 ("", Float) = 0 _P16 ("", Float) = 0 _P17 ("", Float) = 0
@@ -39,7 +43,7 @@ Shader "Orbiters/N4N0 Hand Player"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
 
-            float _Aspect, _Video, _Arrived;
+            float _Aspect, _Video, _Arrived, _Local;
             fixed4 _Accent;
             sampler2D _Mark;
             float _P0, _P1, _P2, _P3, _P4, _P5, _P6, _P7, _P8, _P9, _P10, _P11, _P12, _P13, _P14, _P15, _P16, _P17, _P18, _P19,
@@ -78,18 +82,6 @@ Shader "Orbiters/N4N0 Hand Player"
                 return colour;
             }
 
-            // The world's video, the whole picture inside the screen (black around it), or the idle screen.
-            fixed3 WorldVideo(float2 uv)
-            {
-                float2 size = _Udon_VideoTex_TexelSize.zw;
-                if (size.x <= 16) return Idle(uv);
-                float video = size.x / size.y;
-                float2 fit = video > _Aspect ? float2(1, _Aspect / video) : float2(video / _Aspect, 1);
-                float2 at = (uv - .5) / fit + .5;
-                if (any(at < 0) || any(at > 1)) return 0;
-                return tex2D(_Udon_VideoTex, at).rgb;
-            }
-
             // Byte i of the memory (word i / 2, low byte first).
             uint Byte(uint i)
             {
@@ -109,8 +101,12 @@ Shader "Orbiters/N4N0 Hand Player"
             // Coverage of a disc of radius r at distance d, smoothed over a pixel.
             float Disc(float d, float r) { float aa = max(fwidth(d), 1e-5); return 1 - smoothstep(r - aa, r + aa, d); }
 
+            // The tag of "the world shares no video picture": 0x165, id 0, its CRC-8 (0x76) turned over (0x89).
+            static const uint NoWorldVideoTag = 0x1650089u;
+
             // The card (in card units: u across, v down from the top, 1 v = the height, the width _Aspect heights).
-            fixed3 Card(float2 uv)
+            // noWorldVideo: the tag says there is no world video, and the QR tile shows N4N0's mark.
+            fixed3 Card(float2 uv, bool noWorldVideo)
             {
                 float2 c = float2(uv.x, 1 - uv.y);
                 float3 colour = Light;
@@ -126,10 +122,10 @@ Shader "Orbiters/N4N0 Hand Player"
                     colour = lerp(colour, Light, Disc(d, .032));
                 }
 
-                uint flags = Byte(0);
+                uint flags = noWorldVideo ? 0 : Byte(0);
                 // The tag: a dark ring of cells around 5 x 5 bits, row by row from the top left: 0x165 then the broadcast's
                 // id and its CRC-8 (bytes 2 to 4). No tag: the field stays empty there.
-                uint tagByte = Byte(4);
+                uint tagByte = noWorldVideo ? 4 : Byte(4);
                 float2 tag = (c - float2(.115, .21)) / float2(.32625, .58);
                 if ((tagByte & 4) && all(tag >= 0) && all(tag < 1))
                 {
@@ -138,7 +134,7 @@ Shader "Orbiters/N4N0 Hand Player"
                     if (all(cell >= 1) && all(cell <= 5))
                     {
                         uint low = Byte(2) | (Byte(3) << 7) | ((tagByte & 3) << 14);
-                        uint payload = (0x165u << 16) | low;
+                        uint payload = noWorldVideo ? NoWorldVideoTag : (0x165u << 16) | low;
                         uint index = (cell.y - 1) * 5 + (cell.x - 1);
                         dark = ((payload >> (24 - index)) & 1) == 0;
                     }
@@ -169,11 +165,24 @@ Shader "Orbiters/N4N0 Hand Player"
                 return colour;
             }
 
+            // The world's video, the whole picture inside the screen (black around it), or the idle screen (its owner: the
+            // card that says there is none).
+            fixed3 WorldVideo(float2 uv)
+            {
+                float2 size = _Udon_VideoTex_TexelSize.zw;
+                if (size.x <= 16) return _Local > .5 ? Card(uv, true) : Idle(uv);
+                float video = size.x / size.y;
+                float2 fit = video > _Aspect ? float2(1, _Aspect / video) : float2(video / _Aspect, 1);
+                float2 at = (uv - .5) / fit + .5;
+                if (any(at < 0) || any(at > 1)) return 0;
+                return tex2D(_Udon_VideoTex, at).rgb;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 if (_Video < .5) return fixed4(Idle(i.uv), 1);
                 // Flags: 1 my video (the card), 2 and 4 the size, 8 the QR is sent.
-                if (Byte(0) & 1) return fixed4(Card(i.uv), 1);
+                if (Byte(0) & 1) return fixed4(Card(i.uv, false), 1);
                 return fixed4(WorldVideo(i.uv), 1);
             }
             ENDCG

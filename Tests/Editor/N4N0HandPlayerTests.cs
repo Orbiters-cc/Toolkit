@@ -246,6 +246,75 @@ public class N4N0HandPlayerTests
         Object.DestroyImmediate(root);
     }
 
+    // Batch 1216 (Enzo: "always turned towards the player's head ... make its movements and rotation as free as the overlay
+    // screen"): one hand carries it by the palm itself, so it turns with the wrist as Orbiters - N4N0's video does on the
+    // controller; two hands never stretch it (the app knows its width from the size code alone). Hand screen is unchanged.
+    [Test]
+    public void OneHandCarriesItTurningWithTheWristAndTwoNeverStretchIt()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+        var player = prefab.transform.Find(N4N0Installer.PlayerRoot);
+        var grips = new[] { player.Find(HandScreenInstaller.LeftGrip), player.Find(HandScreenInstaller.RightGrip) };
+        foreach (var handle in new[] { HandScreenInstaller.LeftHandle, HandScreenInstaller.RightHandle })
+        {
+            var follow = player.Find(handle).GetComponent<VRCParentConstraint>();
+            Assert.AreSame(grips[0], follow.Sources[HandScreenInstaller.CarriedLeft].SourceTransform, handle + ": carried by the left palm itself");
+            Assert.AreSame(grips[1], follow.Sources[HandScreenInstaller.CarriedRight].SourceTransform, handle + ": carried by the right palm itself");
+        }
+        var controller = AssetDatabase.FindAssets("t:AnimatorController", new[] { madeIn }).Select(AssetDatabase.GUIDToAssetPath)
+            .Select(AssetDatabase.LoadAssetAtPath<AnimatorController>).First(c => c.layers.Any(l => l.name == N4N0Installer.PlayerRig.Layers + "Place"));
+        var place = controller.layers.Single(l => l.name == N4N0Installer.PlayerRig.Layers + "Place").stateMachine;
+        var names = place.states.Select(s => s.state.name).ToList();
+        Assert.IsFalse(names.Any(n => n.StartsWith("Both hands", StringComparison.Ordinal)), "no stretch: " + string.Join(", ", names));
+        CollectionAssert.IsSubsetOf(new[] { "Left hand", "Right hand", "Left hand catch", "Right hand catch", "Dropped" }, names);
+        // Both hands at once from where it lies: the left one carries it.
+        var dropped = place.states.Single(s => s.state.name == "Dropped").state;
+        var left = place.states.Single(s => s.state.name == "Left hand").state;
+        Assert.IsTrue(dropped.transitions.Any(t => t.destinationState == left && t.conditions.Count(c => c.mode == AnimatorConditionMode.If) == 2));
+
+        // Hand screen keeps its rig: carried by the palms' frames that face the head, stretched by both hands.
+        string screenFolder = folder;
+        Own();
+        var screenPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HandScreenInstaller.CreatePrefab(screenFolder));
+        var screenFollow = screenPrefab.transform.Find(HandScreenInstaller.LeftHandle).GetComponent<VRCParentConstraint>();
+        Assert.AreEqual(HandScreenInstaller.Carry, screenFollow.Sources[HandScreenInstaller.CarriedLeft].SourceTransform.name);
+        var screenPlace = AssetDatabase.LoadAssetAtPath<AnimatorController>(screenFolder + "/Hand screen.controller").layers[0].stateMachine;
+        Assert.IsTrue(screenPlace.states.Any(s => s.state.name == "Both hands"));
+    }
+
+    // Batch 1216: world video with no picture from the world. Its owner's client shows the card whose tag says so (0x165, id 0,
+    // the CRC turned over: never a broadcast's), which the app reads; every other client the idle screen (`_Local` from IsLocal).
+    [Test]
+    public void WithNoWorldPictureItsOwnerSeesTheCardThatSaysSo()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+        var face = prefab.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>().sharedMaterials[0];
+        Assert.IsTrue(face.HasProperty("_Local"));
+        Assert.AreEqual(0f, face.GetFloat("_Local"), "everyone else's client by default");
+        string source = System.IO.File.ReadAllText(AssetDatabase.GetAssetPath(face.shader));
+        // 0x165 << 16 | id 0 << 8 | CRC-8 (poly 7, init 0xFF) of the 17 high bits, turned over.
+        uint high = 0x165u << 8, crc = 0xFF;
+        for (int i = 16; i >= 0; i--) { crc ^= ((high >> i) & 1) << 7; crc = (crc & 0x80) != 0 ? ((crc << 1) ^ 0x07) & 0xFF : (crc << 1) & 0xFF; }
+        uint noWorldVideo = (high << 8) | (crc ^ 0xFF);
+        Assert.AreEqual(0x1650089u, noWorldVideo);
+        StringAssert.Contains("NoWorldVideoTag = 0x" + noWorldVideo.ToString("x7") + "u", source);
+        StringAssert.Contains("_Local > .5 ? Card(uv, true) : Idle(uv)", source);
+
+        var controller = AssetDatabase.FindAssets("t:AnimatorController", new[] { madeIn }).Select(AssetDatabase.GUIDToAssetPath)
+            .Select(AssetDatabase.LoadAssetAtPath<AnimatorController>).First(c => c.layers.Any(l => l.name == "Player local"));
+        var local = controller.layers.Single(l => l.name == "Player local").stateMachine;
+        Assert.AreEqual("Remote", local.defaultState.name);
+        foreach (var (state, value) in new[] { ("Remote", 0f), ("Local", 1f) })
+        {
+            var clip = (AnimationClip)local.states.Single(s => s.state.name == state).state.motion;
+            var binding = AnimationUtility.GetCurveBindings(clip).Single();
+            Assert.AreEqual((N4N0Installer.PlayerScreen, "material._Local"), (binding.path, binding.propertyName));
+            Assert.AreEqual(value, AnimationUtility.GetEditorCurve(clip, binding).keys[0].value);
+        }
+        var own = local.states.Single(s => s.state.name == "Local").state;
+        Assert.IsTrue(local.states.Single(s => s.state.name == "Remote").state.transitions.Any(t => t.destinationState == own && t.conditions.Single().parameter == "IsLocal"));
+    }
+
     // The owner's ruling: an avatar with N4N0's hand player and Hand screen uploads without Hand screen; one whose N4N0 has no
     // player keeps it. Only build copies change.
     [Test]

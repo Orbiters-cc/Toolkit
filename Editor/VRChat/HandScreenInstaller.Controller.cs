@@ -18,7 +18,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
             public (string, AnimatorConditionMode, float)[] When;
         }
 
-        private static Hold[] Holds(Rig rig) => new[]
+        private static Hold[] Holds(Rig rig) => rig.CarryWithWrist ? new[]
+        {
+            // Carried whole, turning with the hand. A second hand on the other handle changes nothing: the first still carries
+            // it, and when it lets go the second takes it from where it is (no stretch: Rig.CarryWithWrist).
+            new Hold { Name = "Left hand", Left = CarriedLeft, Right = CarriedLeft, Grabbable = true, When = Held(rig, true, false) },
+            new Hold { Name = "Right hand", Left = CarriedRight, Right = CarriedRight, Grabbable = true, When = Held(rig, false, true) },
+        } : new[]
         {
             // One hand carries the whole screen from where it took it (facing the owner) and leaves the other free to take
             // the second handle.
@@ -102,6 +108,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
             // The next update: the handles are home, then they wait there world-fixed.
             Transition(spawn, dropped, (rig.Enabled, AnimatorConditionMode.If, 0));
+            // Without a stretch, both hands taking it at once: the left one carries it.
+            if (rig.CarryWithWrist) Transition(dropped, held[0], Held(rig, true, true));
             var none = Held(rig, false, false);
             for (int i = 0; i < holds.Length; i++)
             {

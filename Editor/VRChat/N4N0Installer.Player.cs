@@ -53,7 +53,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             GrabLeftHandle = "N4N0/Player/GrabLeft", GrabRightHandle = "N4N0/Player/GrabRight",
             LeftAtLeft = "N4N0/Player/LeftAtLeft", RightAtLeft = "N4N0/Player/RightAtLeft",
             LeftAtRight = "N4N0/Player/LeftAtRight", RightAtRight = "N4N0/Player/RightAtRight",
-            Respawn = PlayerRespawn, HandRadius = .12f,
+            Respawn = PlayerRespawn, HandRadius = .12f, CarryWithWrist = true,
         };
 
         private const string PlayerShaderTemplate = "Packages/orbiters.toolkit/Editor/VRChat/N4N0HandPlayer.shader.txt";
@@ -151,12 +151,35 @@ namespace Orbiters.Toolkit.Editor.VRChat
             HandScreenInstaller.RigLayers(controller, PlayerRig);
             PlayerMemoryLayers(controller, textSync);
             PlayerSizeLayer(controller);
+            PlayerLocalLayer(controller);
             parameters.Add(Parameter(PlayerOpen));
             parameters.Add(Parameter(PlayerHeldLeft));
             parameters.Add(Parameter(PlayerHeldRight));
             parameters.Add(Parameter(PlayerCrossed));
             parameters.Add(Parameter(PlayerDrop, synced: false));
             controls.Add(Control("Hand player", VRCExpressionsMenu.Control.ControlType.Toggle, PlayerOpen));
+        }
+
+        /// <summary>
+        /// The face knows its owner's client (<c>_Local</c>, from IsLocal): there, world video with no picture from the world
+        /// shows the card whose tag says so, which Orbiters - N4N0 reads to tell its owner why (batch 1216); everyone else sees
+        /// the idle screen.
+        /// </summary>
+        private static void PlayerLocalLayer(AnimatorController controller)
+        {
+            if (!controller.parameters.Any(p => p.name == "IsLocal")) controller.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
+            var machine = Layer(controller, "Player local");
+            AnimatorState LocalState(string name, float value)
+            {
+                var clip = new AnimationClip { name = "Player " + name.ToLowerInvariant() };
+                Curve(clip, PlayerScreen, typeof(SkinnedMeshRenderer), "material._Local", value);
+                return State(controller, machine, name, clip);
+            }
+            var remote = LocalState("Remote", 0);
+            var own = LocalState("Local", 1);
+            machine.defaultState = remote;
+            Transition(remote, own, ("IsLocal", AnimatorConditionMode.If, 0));
+            Transition(own, remote, ("IsLocal", AnimatorConditionMode.IfNot, 0));
         }
 
         // The home's two handles as far apart as the size code says, on every client; a new size brings the player back home.

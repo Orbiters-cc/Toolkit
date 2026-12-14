@@ -72,6 +72,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
             /// <summary>When set, the animator bool that brings the rig back home before its owner's eyes (a size change).</summary>
             public string Respawn;
             public float HandRadius = .22f;
+            /// <summary>
+            /// One hand carries the screen as the hand turns (the palm itself, wrist and all), not by the palm's frame that faces
+            /// the head; and two hands never stretch it: the second hand leaves it in the first, which still carries it. N4N0's
+            /// hand player: Orbiters - N4N0 lays its video exactly over it, riding the controller, and knows its width only from
+            /// its size code (batch 1216, Enzo: "always turned towards the player's head ... as free as the overlay screen").
+            /// </summary>
+            public bool CarryWithWrist;
         }
 
         internal static readonly Rig ScreenRig = new Rig
@@ -126,8 +133,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             follow.Sources.Add(new VRCConstraintSource(null, 1));
             follow.IsActive = true; follow.Locked = true;
             var grips = new[] { Grip(root, LeftGrip, leftHome, head), Grip(root, RightGrip, rightHome, head) };
-            var left = Handle(root, LeftHandle, leftHome, grips, rig.GrabLeftHandle, rig.LeftAtLeft, rig.RightAtLeft, rig.HandRadius);
-            var right = Handle(root, RightHandle, rightHome, grips, rig.GrabRightHandle, rig.LeftAtRight, rig.RightAtRight, rig.HandRadius);
+            var left = Handle(root, LeftHandle, leftHome, grips, rig.GrabLeftHandle, rig.LeftAtLeft, rig.RightAtLeft, rig.HandRadius, rig.CarryWithWrist);
+            var right = Handle(root, RightHandle, rightHome, grips, rig.GrabRightHandle, rig.LeftAtRight, rig.RightAtRight, rig.HandRadius, rig.CarryWithWrist);
 
             // The frame runs from the left handle towards the right one, upright as the left handle is (turned as a palm's
             // Carry frame, never as a wrist); Far sits on the right handle, so its position in the frame is the screen's
@@ -180,16 +187,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // A handle follows its home or a palm's Carry frame (its sources: AtHome, InLeftHand… CarriedRight). Unfreezing
         // measures each source's offset where the handle is: the carried ones keep it, so a screen carried in one hand stays
         // where it was taken; the animator sets the others back to 0, so a handle in a hand sits on its palm. Its short
-        // PhysBone chain only reports the grab; nothing follows it.
-        private static Transform Handle(Transform root, string name, Transform home, Transform[] grips, string grab, string leftAt, string rightAt, float handRadius)
+        // PhysBone chain only reports the grab; nothing follows it. <paramref name="withWrist"/>: the carried sources are the
+        // palms themselves, so a screen carried in one hand turns with it (<see cref="Rig.CarryWithWrist"/>).
+        private static Transform Handle(Transform root, string name, Transform home, Transform[] grips, string grab, string leftAt, string rightAt, float handRadius, bool withWrist = false)
         {
             var handle = HeldPropRig.Child(root, name); handle.position = home.position;
             var follow = handle.gameObject.AddComponent<VRCParentConstraint>();
             follow.Sources.Add(new VRCConstraintSource(home, 1));
             follow.Sources.Add(new VRCConstraintSource(grips[0].Find(Carry), 0));
             follow.Sources.Add(new VRCConstraintSource(grips[1].Find(Carry), 0));
-            follow.Sources.Add(new VRCConstraintSource(grips[0].Find(Carry), 0));
-            follow.Sources.Add(new VRCConstraintSource(grips[1].Find(Carry), 0));
+            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[0] : grips[0].Find(Carry), 0));
+            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[1] : grips[1].Find(Carry), 0));
             follow.IsActive = true; follow.Locked = true; follow.RebakeOffsetsWhenUnfrozen = true;
             var bone = HeldPropRig.Child(handle, "Grab");
             HeldPropRig.Child(bone, "Grip").localPosition = Vector3.up * .02f;
