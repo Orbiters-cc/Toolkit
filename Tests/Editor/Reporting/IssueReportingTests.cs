@@ -183,6 +183,12 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.False(myAvatar.IsOwnLog(blendTree, fullNative, LogType.Error));
             Assert.False(myAvatar.IsOwnLog("ImportFBX Warnings: …", animatorValidation, LogType.Warning), "Unity's warnings during a call: trail only.");
             // Unity's error about how the tool called it (the size My Avatar asked the compressor for) is the tool's bug.
+            // The same controller read also checks each transition's conditions (production reports, My Avatar 0.11.1 and 0.11.3).
+            const string condition = "Controller 'FX': Transition 'AnyState -> Hat On' in state 'AnyState' uses parameter 'Hat' which is not compatible with condition type.";
+            const string missing = "Controller 'FX': Transition 'Idle -> Wave' in state 'Idle' uses parameter 'Wave' which does not exist in controller.";
+            Assert.False(myAvatar.IsOwnLog(condition, animatorValidation, LogType.Error), "Unity's check of the person's transition conditions.");
+            Assert.False(myAvatar.IsOwnLog(missing, fullNative, LogType.Error), "Unity's check of the person's transition parameters.");
+            Assert.True(myAvatar.IsOwnLog(condition, logged, LogType.Error), "The same words logged by the tool itself stay its report.");
             Assert.True(myAvatar.IsOwnLog(compressor, animatorValidation, LogType.Error), "Unity's error about the call stays the tool's report.");
             Assert.True(myAvatar.IsOwnLog(animatorValidation, LogType.Error), "Without the message, Unity's error stays a report.");
             Assert.AreSame(myAvatar, IssueReporting.OwnerOf(new[] { myAvatar }, animatorValidation, LogType.Error), "Still the tool's trail.");

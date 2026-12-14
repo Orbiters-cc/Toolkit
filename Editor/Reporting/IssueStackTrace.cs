@@ -151,13 +151,22 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>
         /// Whether Unity's own error is about the content of the person's asset rather than how the tool called Unity: an
         /// animator controller naming a parameter it lacks ("BlendTree … uses parameter … which does not exist", another
-        /// tool's face tracking template). Unity's other errors inside a tool's call ("Compressed TextureFormat … requires a
+        /// tool's face tracking template) or a transition whose condition does not suit its parameter's type ("Controller
+        /// '…': Transition '…' … which is not compatible with condition type"). Unity's other errors inside a tool's call ("Compressed TextureFormat … requires a
         /// texture size that is a multiple of 4") mean the call was wrong and stay the tool's reports.
         /// </summary>
         internal static bool AboutTheAsset(string message)
         {
             string text = message ?? string.Empty;
-            return text.StartsWith("BlendTree \"", StringComparison.Ordinal) && text.IndexOf("which does not exist", StringComparison.Ordinal) >= 0;
+            if (text.StartsWith("BlendTree \"", StringComparison.Ordinal) && text.IndexOf("which does not exist", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+
+            // "Controller 'FX': Transition '…' in state '…' uses parameter '…' which is not compatible with condition type."
+            // and "… which does not exist in controller.": the controller's own transitions, checked as Unity reads it.
+            return text.StartsWith("Controller '", StringComparison.Ordinal) && text.IndexOf("': Transition '", StringComparison.Ordinal) >= 0 &&
+                   text.IndexOf("' uses parameter '", StringComparison.Ordinal) >= 0;
         }
 
         private static bool StartsWithAny(string frame, string[] prefixes)
