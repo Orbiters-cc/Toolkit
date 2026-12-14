@@ -275,6 +275,31 @@ namespace Orbiters.Toolkit.Editor.VRChat
         }
 
         // The controller, parameters and menu for a choice of options, made once in their shared folder.
+        /// <summary>
+        /// Takes the assets in <paramref name="folder"/> out of the Undo history (batch 1216). Building a controller records an
+        /// Undo step for each layer, state and blend tree child: Ctrl+Z after the change that made them took them out of the
+        /// controller files, which stayed on disk with empty layers, and the next N4N0 given the same options reused them so.
+        /// </summary>
+        internal static void ForgetUndo(string folder)
+        {
+            // Changes recorded with Undo.RecordObject (a blend tree's children) join the history only when flushed.
+            Undo.FlushUndoRecordObjects();
+            foreach (var guid in AssetDatabase.FindAssets("", new[] { folder }))
+                foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(guid)))
+                    if (asset != null) Undo.ClearUndo(asset);
+        }
+
+        /// <summary>
+        /// <see cref="BlendTree.AddChild(Motion, float)"/> without its Undo step: that one is an Undo.RecordObject, which
+        /// <see cref="ForgetUndo"/> cannot take back, and Ctrl+Z emptied the trees of the files N4N0 makes.
+        /// </summary>
+        internal static void AddChildQuietly(this BlendTree tree, Motion motion, float threshold)
+        {
+            var children = tree.children;
+            ArrayUtility.Add(ref children, new ChildMotion { motion = motion, threshold = threshold, timeScale = 1, directBlendParameter = "Blend" });
+            tree.children = children;
+        }
+
         private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
             int thumbnailBytes, bool light, bool player)
         {
@@ -292,6 +317,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player); }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            ForgetUndo(folder);
             return (AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"), AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset"),
                 AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset"));
         }

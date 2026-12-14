@@ -137,7 +137,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Motion Zoomed(string name, bool enabled)
             {
                 var tree = Hidden(new BlendTree { name = "Mirror " + name, blendType = BlendTreeType.Simple1D, blendParameter = MirrorZoom, useAutomaticThresholds = false });
-                foreach (float zoom in MirrorZoomSteps) tree.AddChild(Shot(name + " " + zoom.ToString("0.00"), enabled, true, MirrorFov(zoom)), zoom);
+                foreach (float zoom in MirrorZoomSteps) tree.AddChildQuietly(Shot(name + " " + zoom.ToString("0.00"), enabled, true, MirrorFov(zoom)), zoom);
                 return tree;
             }
             var off = HeldPropRig.State(controller, cameraLayer, "Off", Shot("off", false, false, MirrorFov(0)));

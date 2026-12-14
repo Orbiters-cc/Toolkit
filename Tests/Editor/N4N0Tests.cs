@@ -1444,6 +1444,48 @@ public class N4N0Tests
         Assert.AreEqual(N4N0Installer.ScreenShaderName(72), renderer.sharedMaterial.shader.name);
     }
 
+    // Ctrl+Z after changing N4N0's options takes the change back and leaves the controller made for those options whole
+    // (batch 1216): it is shared by every N4N0 given the same options, and was left on disk with empty layers.
+    [Test]
+    public void UndoingOptionsLeavesTheControllerMadeForThemWhole()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+        var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        // Options no other test takes, made anew here.
+        string options = N4N0Installer.OptionsFolder + "Text slots 16 + walk boost + 128 B thumbnails + light";
+        if (AssetDatabase.IsValidFolder(options)) AssetDatabase.DeleteAsset(options);
+        Undo.IncrementCurrentGroup();
+        N4N0Installer.SetOptions(placed.transform, 16, true, false, 128, light: true);
+        Assert.AreEqual((16, true, false, 128, true), N4N0Installer.OptionsOf(placed.transform));
+        string path = options + "/N4N0.controller";
+        (int layers, int states, int transitions, int children) Whole()
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            var machines = assets.OfType<AnimatorStateMachine>().Where(m => m != null).ToList();
+            return (AssetDatabase.LoadAssetAtPath<AnimatorController>(path).layers.Length,
+                machines.Sum(m => m.states.Length),
+                machines.Sum(m => m.anyStateTransitions.Length + m.entryTransitions.Length + m.states.Sum(s => s.state.transitions.Length)),
+                assets.OfType<BlendTree>().Where(t => t != null).Sum(t => t.children.Length));
+        }
+        var made = Whole();
+        Assert.Greater(made.states, 20, "The options' controller is made whole");
+        Assert.Greater(made.transitions, 20);
+        Assert.Greater(made.children, 0);
+
+        sandbox.PerformUndo();
+        Assert.AreEqual((8, false, false, 72, false), N4N0Installer.OptionsOf(placed.transform), "Ctrl+Z takes the options back");
+        AssetDatabase.SaveAssets();
+        Assert.AreEqual(made, Whole(), "and leaves their controller whole");
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+        Assert.IsTrue(controller.layers.All(l => l.stateMachine != null && (l.stateMachine.states.Length > 0 || l.stateMachine.stateMachines.Length > 0)),
+            "No layer is left empty");
+        // An N4N0 given the same options again gets it whole.
+        N4N0Installer.SetOptions(placed.transform, 16, true, false, 128, light: true);
+        Assert.AreEqual(made, Whole());
+        AssetDatabase.DeleteAsset(options);
+    }
+
     // An N4N0 whose thumbnail size reads as no size N4N0 offers (its parameter's default changed or lost) still takes its
     // other options: the thumbnails read as the default size instead of stopping every change with "72 or 128 bytes".
     [Test]

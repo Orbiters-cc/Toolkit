@@ -260,7 +260,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             keep.children = keeps.ToArray();
             Add(children, keep, One);
             var writes = Hidden(new BlendTree { name = "Player writes", blendType = BlendTreeType.Simple1D, blendParameter = PlayerBlock, useAutomaticThresholds = false });
-            writes.AddChild(Hidden(new AnimationClip { name = "Player writes none" }), 0);
+            writes.AddChildQuietly(Hidden(new AnimationClip { name = "Player writes none" }), 0);
             for (int b = 1; b <= blocks; b++)
             {
                 var block = Hidden(new BlendTree { name = "Player writes " + b, blendType = BlendTreeType.Direct });
@@ -277,14 +277,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Add(parts, gone[b - 1], PlayerArrived(b - 1));
                 Add(parts, came[b - 1], One);
                 block.children = parts.ToArray();
-                writes.AddChild(block, b);
+                writes.AddChildQuietly(block, b);
             }
             var clearTree = Hidden(new BlendTree { name = "Player writes clear", blendType = BlendTreeType.Direct });
             var cleared = new List<ChildMotion>();
             for (int j = 0; j < words; j++) Add(cleared, minus[j], PlayerWord(j));
             for (int b = 0; b < blocks; b++) Add(cleared, gone[b], PlayerArrived(b));
             clearTree.children = cleared.ToArray();
-            writes.AddChild(clearTree, ScreenLocalClear);
+            writes.AddChildQuietly(clearTree, ScreenLocalClear);
             Add(children, writes, One);
             var tree = Hidden(new BlendTree { name = "Player", blendType = BlendTreeType.Direct, children = children.ToArray() });
             var memory = Layer(controller, "Player");

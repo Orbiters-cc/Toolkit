@@ -722,7 +722,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             BlendTree Writes(string name, string blockParameter, int bytesPerBlock, Func<int, string> digit, int blocks, bool clear)
             {
                 var writes = Hidden(new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = blockParameter, useAutomaticThresholds = false });
-                writes.AddChild(Hidden(new AnimationClip { name = name + " none" }), 0);
+                writes.AddChildQuietly(Hidden(new AnimationClip { name = name + " none" }), 0);
                 for (int b = 1; b <= blocks; b++)
                 {
                     var block = Hidden(new BlendTree { name = name + " " + b, blendType = BlendTreeType.Direct });
@@ -736,7 +736,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                         Add(parts, high[k], digit(2 * j + 1));
                     }
                     block.children = parts.ToArray();
-                    writes.AddChild(block, b);
+                    writes.AddChildQuietly(block, b);
                 }
                 if (clear)
                 {
@@ -744,7 +744,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     var parts = new List<ChildMotion>();
                     for (int k = 0; k < words; k++) Add(parts, minus[k], Word(k));
                     all.children = parts.ToArray();
-                    writes.AddChild(all, ScreenLocalClear);
+                    writes.AddChildQuietly(all, ScreenLocalClear);
                 }
                 return writes;
             }
@@ -799,10 +799,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private static BlendTree Digit(string digit, string from)
         {
             var tree = Hidden(new BlendTree { name = digit, blendType = BlendTreeType.Simple1D, blendParameter = from, useAutomaticThresholds = false });
-            tree.AddChild(Hidden(ParameterClip(digit + " = 129", digit, 129)), -1);
-            tree.AddChild(Hidden(ParameterClip(digit + " = 255", digit, 255)), -1f / 127);
-            tree.AddChild(Hidden(ParameterClip(digit + " = 0", digit, 0)), 0);
-            tree.AddChild(Hidden(ParameterClip(digit + " = 127", digit, 127)), 1);
+            tree.AddChildQuietly(Hidden(ParameterClip(digit + " = 129", digit, 129)), -1);
+            tree.AddChildQuietly(Hidden(ParameterClip(digit + " = 255", digit, 255)), -1f / 127);
+            tree.AddChildQuietly(Hidden(ParameterClip(digit + " = 0", digit, 0)), 0);
+            tree.AddChildQuietly(Hidden(ParameterClip(digit + " = 127", digit, 127)), 1);
             return tree;
         }
     }

@@ -321,8 +321,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 if (Looks[s].Loud > 0)
                 {
                     var voice = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = "Voice", useAutomaticThresholds = false };
-                    voice.AddChild(motion, 0);
-                    voice.AddChild(ModelClip(name + " loud", Looks[s], 1, body, lift, anger, beam), 1);
+                    voice.AddChildQuietly(motion, 0);
+                    voice.AddChildQuietly(ModelClip(name + " loud", Looks[s], 1, body, lift, anger, beam), 1);
                     motion = voice;
                 }
                 states[s] = HeldPropRig.State(controller, machine, name, motion);
@@ -424,8 +424,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             {
                 var (name, color) = LightColors[i];
                 var level = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = LightLevel, useAutomaticThresholds = false };
-                level.AddChild(TintTree(name + " dim", Color.Lerp(color, Color.white, .35f), TintDim, body, anger), 0);
-                level.AddChild(TintTree(name + " bright", Color.Lerp(color, Color.white, .35f), TintBright, body, anger), 1);
+                level.AddChildQuietly(TintTree(name + " dim", Color.Lerp(color, Color.white, .35f), TintDim, body, anger), 0);
+                level.AddChildQuietly(TintTree(name + " bright", Color.Lerp(color, Color.white, .35f), TintBright, body, anger), 1);
                 var state = HeldPropRig.State(controller, machine, name, level);
                 Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Equals, i));
                 // A colour past the last is the first.
@@ -437,8 +437,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private static BlendTree TintTree(string name, Color colour, float brightness, string body, string anger)
         {
             var tree = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = anger, useAutomaticThresholds = false };
-            tree.AddChild(TintClip(name, colour * brightness, body), 0);
-            tree.AddChild(TintClip(name + " annoyed", Color.Lerp(colour, AngerRed, .9f) * brightness, body), 1);
+            tree.AddChildQuietly(TintClip(name, colour * brightness, body), 0);
+            tree.AddChildQuietly(TintClip(name + " annoyed", Color.Lerp(colour, AngerRed, .9f) * brightness, body), 1);
             return tree;
         }
 
@@ -587,12 +587,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var write = Copy("Cell " + c + " takes value " + c % textSync, Value(c % textSync), low, high);
                 // By the block: kept everywhere but at its own block (written) and at 255 (cleared).
                 var cell = Hidden(new BlendTree { name = "Cell " + c, blendType = BlendTreeType.Simple1D, blendParameter = Block, useAutomaticThresholds = false });
-                cell.AddChild(keep, PointerNone);
-                if (block - 1 > PointerNone) cell.AddChild(keep, block - 1);
-                cell.AddChild(write, block);
-                if (block + 1 < PointerClear - 1) cell.AddChild(keep, block + 1);
-                cell.AddChild(keep, PointerClear - 1);
-                cell.AddChild(clear, PointerClear);
+                cell.AddChildQuietly(keep, PointerNone);
+                if (block - 1 > PointerNone) cell.AddChildQuietly(keep, block - 1);
+                cell.AddChildQuietly(write, block);
+                if (block + 1 < PointerClear - 1) cell.AddChildQuietly(keep, block + 1);
+                cell.AddChildQuietly(keep, PointerClear - 1);
+                cell.AddChildQuietly(clear, PointerClear);
                 Add(cell);
             }
             tree.children = children.ToArray();
@@ -612,8 +612,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private static BlendTree Copy(string name, string from, Motion low, Motion high)
         {
             var tree = Hidden(new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = from, useAutomaticThresholds = false });
-            tree.AddChild(low, -1);
-            tree.AddChild(high, 1);
+            tree.AddChildQuietly(low, -1);
+            tree.AddChildQuietly(high, 1);
             return tree;
         }
 

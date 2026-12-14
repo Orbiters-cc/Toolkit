@@ -100,8 +100,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             {
                 var (name, color) = LightColors[i];
                 var tree = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = LightLevel, useAutomaticThresholds = false };
-                tree.AddChild(LightClip(name + " dim", color, LightDim), 0);
-                tree.AddChild(LightClip(name + " bright", color, LightBright), 1);
+                tree.AddChildQuietly(LightClip(name + " dim", color, LightDim), 0);
+                tree.AddChildQuietly(LightClip(name + " bright", color, LightBright), 1);
                 var state = HeldPropRig.State(controller, machine, name, tree);
                 Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Equals, i));
                 // A colour past the last is the first.

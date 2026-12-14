@@ -515,7 +515,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             AnimatorState Sized(string name, string parameter)
             {
                 var size = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = parameter, useAutomaticThresholds = false };
-                foreach (var (at, clip) in clips) size.AddChild(clip, at);
+                foreach (var (at, clip) in clips) size.AddChildQuietly(clip, at);
                 var state = HeldPropRig.State(controller, machine, name, size);
                 state.writeDefaultValues = true;
                 return state;
@@ -586,8 +586,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var keep = Copy(parameter + " keeps", parameter, Clip(parameter, -1), Clip(parameter, 1));
                 var takes = Copy(parameter + " takes", TextLate(value, ValueLag), Clip(parameter, -1), Clip(parameter, 1));
                 var either = Hidden(new BlendTree { name = parameter, blendType = BlendTreeType.Simple1D, blendParameter = PlaceTake, useAutomaticThresholds = false });
-                either.AddChild(keep, 0);
-                either.AddChild(takes, 1);
+                either.AddChildQuietly(keep, 0);
+                either.AddChildQuietly(takes, 1);
                 children.Add(new ChildMotion { motion = either, directBlendParameter = One, timeScale = 1 });
             }
             tree.children = children.ToArray();
@@ -612,7 +612,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 {
                     var clip = Hidden(new AnimationClip { name = "Screen synced " + axis + " " + end });
                     Curve(clip, SyncedPlace, typeof(Transform), "m_LocalPosition." + axis, end * SyncedPlaceRange);
-                    tree.AddChild(clip, end);
+                    tree.AddChildQuietly(clip, end);
                 }
                 children.Add(new ChildMotion { motion = tree, directBlendParameter = One, timeScale = 1 });
             }

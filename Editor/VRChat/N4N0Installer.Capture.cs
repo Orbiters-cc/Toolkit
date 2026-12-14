@@ -619,7 +619,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 {
                     var clip = Hidden(new AnimationClip { name = parameter + (end < 0 ? " -" : " +") });
                     Curve(clip, CaptureRigPath, typeof(VRCParentConstraint), "Sources.source0." + property, end * reach);
-                    axis.AddChild(clip, end);
+                    axis.AddChildQuietly(clip, end);
                 }
                 children.Add(new ChildMotion { motion = axis, directBlendParameter = One, timeScale = 1 });
             }

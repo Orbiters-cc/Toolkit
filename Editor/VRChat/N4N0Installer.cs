@@ -106,7 +106,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (!TextSyncCounts.Contains(textSync)) throw new ArgumentOutOfRangeException(nameof(textSync), "N4N0 has 4, 8 or 16 text sync values.");
             if (!OfferedThumbnailBytes.Contains(thumbnailBytes) || !ScreenFits(textSync, thumbnailBytes))
                 throw new ArgumentOutOfRangeException(nameof(thumbnailBytes), "N4N0's thumbnails are 72 or 128 bytes, 128 with 8 text sync values or more.");
-            return SavePrefab(folder, PrefabName, "N4N0", "N4N0", root => Build(root, folder, textSync, thumbnailBytes));
+            string path = SavePrefab(folder, PrefabName, "N4N0", "N4N0", root => Build(root, folder, textSync, thumbnailBytes));
+            // Its files are made, not edited: Ctrl+Z after making them would empty its controllers (ForgetUndo).
+            ForgetUndo(folder);
+            return path;
         }
 
         private static void Build(GameObject root, string folder, int textSync, int thumbnailBytes)
