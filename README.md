@@ -1,5 +1,14 @@
 # Orbiters Toolkit
 
+## 0.5.21 — 2026-12-14
+
+- **N4N0's hand player stays with your hand**: carried in one hand it turns with your wrist instead of always facing
+  you, and taking it with your second hand no longer stretches it (Smaller and Larger set its size).
+- When the world's video player doesn't share its picture with avatars, the hand player shows its owner a card saying
+  so, which Orbiters - N4N0 reads to explain what to do; everyone else sees its idle screen.
+- Ctrl+Z right after changing N4N0's options no longer empties the controller made for those options (one Ctrl+Z took
+  every state out of it, and every N4N0 given those options later reused it empty).
+
 ## 0.5.20 — 2026-12-14
 
 - Error reports leave out Unity's messages about transitions in an avatar's own animator controllers.
