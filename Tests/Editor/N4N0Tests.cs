@@ -28,16 +28,22 @@ public class N4N0Tests
 {
     private TestUndoSandbox sandbox;
     private string folder;
+    // The folder of the N4N0 a test reads: its own, or the shared one (Made).
+    private string madeIn;
     private Scene scene;
     private PlayableGraph graph;
     private AnimatorControllerPlayable playable;
     private readonly List<Object> owned = new List<Object>();
+
+    // The shared N4N0s its tests read, made before them (SharedN4N0.MakeBeforeTests).
+    [OneTimeSetUp] public void MakeShared() => SharedN4N0.MakeBeforeTests((8, 72), (4, 72), (16, 72), (8, 128));
 
     [SetUp]
     public void SetUp()
     {
         sandbox = TestUndoSandbox.Begin();
         folder = "Assets/__OrbitersN4N0Test-" + Guid.NewGuid().ToString("N");
+        madeIn = folder;
         scene = EditorSceneManager.NewPreviewScene();
     }
 
@@ -49,13 +55,28 @@ public class N4N0Tests
         EditorSceneManager.ClosePreviewScene(scene);
         AssetDatabase.DeleteAsset(folder);
         sandbox.End();
+        SharedN4N0.CheckUnchanged();
+    }
+
+    // The shared N4N0 (SharedN4N0) for a test that only reads it; its files are then madeIn's.
+    private string Made(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes)
+    {
+        string path = SharedN4N0.Prefab(textSync, thumbnailBytes);
+        madeIn = SharedN4N0.FolderOf(path);
+        return path;
+    }
+
+    // This test's own folder, for files it makes beside the shared N4N0.
+    private void Own()
+    {
+        if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", folder.Substring("Assets/".Length));
     }
 
     [Test]
     public void ItCarriesTheContractsParametersUnderTheirOwnNames()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         Standalone(prefab);
         Assert.AreEqual(prefab.transform, N4N0Installer.FindAll(prefab).Single(), "Found by its touch contact");
 
@@ -79,7 +100,7 @@ public class N4N0Tests
             ("N4N0/Text/Pointer", VRCExpressionParameters.ValueType.Int, true, false, 0),
         };
         for (int i = 0; i < 8; i++) expected.Add(("N4N0/Text/Sync" + i, VRCExpressionParameters.ValueType.Float, true, false, 0));
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         // The screen's parameters follow (TheScreensTouchPointsAndParametersAreLocal).
         CollectionAssert.AreEqual(expected, parameters.parameters.Take(expected.Count).Select(p => (p.name, p.valueType, p.networkSynced, p.saved, p.defaultValue)).ToList());
         Assert.IsTrue(parameters.parameters.Skip(expected.Count).All(p => p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Card/", StringComparison.Ordinal) ||
@@ -104,14 +125,14 @@ public class N4N0Tests
         Assert.AreEqual(8, inputs.Count(p => p.valueType == VRCExpressionParameters.ValueType.Bool));
         Assert.AreEqual(10, inputs.Count(p => p.valueType == VRCExpressionParameters.ValueType.Float));
 
-        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         var types = controller.parameters.ToDictionary(p => p.name, p => p.type);
         foreach (var p in expected)
             Assert.AreEqual(p.type == VRCExpressionParameters.ValueType.Int ? AnimatorControllerParameterType.Int
                 : p.type == VRCExpressionParameters.ValueType.Float ? AnimatorControllerParameterType.Float : AnimatorControllerParameterType.Bool, types[p.name], p.name);
         Assert.IsTrue(controller.parameters.Single(p => p.name == N4N0Installer.Visible).defaultBool, "Shown until asked otherwise");
 
-        var menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single();
+        var menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(madeIn + "/Menu.asset").controls.Single();
         Assert.AreEqual(("N4N0", VRCExpressionsMenu.Control.ControlType.SubMenu), (menu.name, menu.type));
         CollectionAssert.AreEqual(new[]
             {
@@ -142,13 +163,13 @@ public class N4N0Tests
         var model = root.Find(N4N0Installer.Body).GetComponent<SkinnedMeshRenderer>();
         Assert.AreEqual(N4N0Installer.ModelShader, model.sharedMaterials.Single().shader.name, "N4N0's model in VRChat's mobile Standard Lite, one material");
         CollectionAssert.AreEqual(N4N0Installer.ModelShapes, Enumerable.Range(0, model.sharedMesh.blendShapeCount).Select(model.sharedMesh.GetBlendShapeName).ToArray());
-        Assert.AreEqual(folder + "/N4N0 model.asset", AssetDatabase.GetAssetPath(model.sharedMesh), "In N4N0's folder, which a package carries");
+        Assert.AreEqual(madeIn + "/N4N0 model.asset", AssetDatabase.GetAssetPath(model.sharedMesh), "In N4N0's folder, which a package carries");
         var upright = root.Find(N4N0Installer.Hop).GetComponent<VRCRotationConstraint>();
         Assert.AreEqual(root.Find(N4N0Installer.StayFrame), upright.Sources.Single().SourceTransform, "Upright and turned like the avatar, however the tether swings");
-        var folderIcon = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset").controls.Single().icon;
-        Assert.AreEqual(folder + "/N4N0 icon.png", AssetDatabase.GetAssetPath(folderIcon), "N4N0's folder shows the N4N0 mark");
+        var folderIcon = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(madeIn + "/Menu.asset").controls.Single().icon;
+        Assert.AreEqual(madeIn + "/N4N0 icon.png", AssetDatabase.GetAssetPath(folderIcon), "N4N0's folder shows the N4N0 mark");
         var atlas = (Texture2D)screen.sharedMaterials[0].GetTexture("_MainTex");
-        Assert.AreEqual(folder + "/N4N0 text.png", AssetDatabase.GetAssetPath(atlas));
+        Assert.AreEqual(madeIn + "/N4N0 text.png", AssetDatabase.GetAssetPath(atlas));
         Assert.AreEqual(2048, Mathf.Max(atlas.width, atlas.height), "Imported at most 2048 on its longest side");
         Assert.AreEqual(2, atlas.height / atlas.width, "16 × 16 tiles twice as tall as wide");
         Assert.Greater(atlas.mipmapCount, 1);
@@ -159,12 +180,12 @@ public class N4N0Tests
     public void TheNumberOfSyncValuesSetsTheBlocksAndTheBits(int sync)
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        N4N0Installer.CreatePrefab(folder, sync);
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
+        Made(sync);
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         Assert.AreEqual(1 + 3 + 1 + 8 + 8 * sync + 3 + 3 + 4, parameters.CalcTotalCost(), "with the hand player's 4");
         Assert.AreEqual(N4N0Installer.Bits(sync), parameters.CalcTotalCost());
         Assert.AreEqual(sync, parameters.parameters.Count(p => p.name.StartsWith(N4N0Installer.TextSyncPrefix, StringComparison.Ordinal)));
-        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         var blocks = controller.layers.Single(l => l.name == "Text block").stateMachine.states.Count(s => s.state.name.StartsWith("Block "));
         Assert.AreEqual(N4N0Installer.Cells / sync, blocks);
         Assert.Throws<ArgumentOutOfRangeException>(() => N4N0Installer.CreatePrefab(folder + "-5", 5));
@@ -174,7 +195,7 @@ public class N4N0Tests
     public void SyncValuesWriteTheirBlocksCellsAndTheCellsStay()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var root = Play(prefab);
         var screen = root.transform.Find(N4N0Installer.Panel).GetComponent<SkinnedMeshRenderer>();
         playable.SetBool(N4N0Installer.TextVisible, true);
@@ -245,7 +266,7 @@ public class N4N0Tests
     public void EachStateShowsItsLook()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var root = Play(prefab);
         var model = root.transform.Find(N4N0Installer.Body).GetComponent<SkinnedMeshRenderer>();
         var screen = root.transform.Find(N4N0Installer.Panel).GetComponent<SkinnedMeshRenderer>();
@@ -323,7 +344,7 @@ public class N4N0Tests
     public void RecordingHidesTheScreenAndTheCardOutOfThePicture()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var root = Play(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder)));
+        var root = Play(AssetDatabase.LoadAssetAtPath<GameObject>(Made()));
         var renderers = N4N0Installer.CaptureHidden.Select(h => root.transform.Find(h.path).GetComponent(h.type) as Renderer).ToList();
         Assert.IsTrue(renderers.All(r => r != null), "Every one is there");
         playable.SetBool("IsLocal", true);
@@ -344,11 +365,11 @@ public class N4N0Tests
     [Test]
     public void TheModelsFaceBendsIntoEveryExpression()
     {
-        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(folder + "/N4N0 model.asset");
+        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(madeIn + "/N4N0 model.asset");
         if (mesh == null)
         {
-            N4N0Installer.CreatePrefab(folder);
-            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(folder + "/N4N0 model.asset");
+            Made();
+            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(madeIn + "/N4N0 model.asset");
         }
         Assert.Less(mesh.triangles.Length / 3, 2500, "Light enough for phones");
         Assert.AreEqual(1, mesh.subMeshCount, "One material slot");
@@ -394,7 +415,7 @@ public class N4N0Tests
     public void ItFitsTheAvatarsHeadAndEyes()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.2f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -424,7 +445,7 @@ public class N4N0Tests
     public void ItFollowsTheHeadTurnedLikeTheAvatarNotLikeTheHead()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.6f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -457,7 +478,7 @@ public class N4N0Tests
     // N4N0 (every N4N0 has its screen), playing.
     private (GameObject root, SkinnedMeshRenderer screen) PlayWithScreen(int textSync = 8, int thumbnailBytes = 72)
     {
-        var root = Play(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, textSync, thumbnailBytes)));
+        var root = Play(AssetDatabase.LoadAssetAtPath<GameObject>(Made(textSync, thumbnailBytes)));
         return (root, root.transform.Find(N4N0Installer.ScreenObject).GetComponent<SkinnedMeshRenderer>());
     }
 
@@ -491,7 +512,7 @@ public class N4N0Tests
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         var (root, screen) = PlayWithScreen();
         Assert.IsTrue(N4N0Installer.HasScreen(root.transform));
-        Assert.AreEqual(folder + "/N4N0 screen.mat", AssetDatabase.GetAssetPath(screen.sharedMaterial), "Its files in N4N0's folder, which a package carries");
+        Assert.AreEqual(madeIn + "/N4N0 screen.mat", AssetDatabase.GetAssetPath(screen.sharedMaterial), "Its files in N4N0's folder, which a package carries");
         Assert.IsFalse(screen.gameObject.activeSelf, "Hidden until it opens");
         // The owner's own receivers are in the contact room, everyone else's fingertips' at the real screen.
         var receivers = screen.GetComponentsInChildren<VRCContactReceiver>(true).Concat(root.transform.Find(N4N0Installer.RoomScreen).GetComponentsInChildren<VRCContactReceiver>(true)).ToArray();
@@ -512,7 +533,7 @@ public class N4N0Tests
         }
         var view = receivers.Single(r => r.parameter == N4N0Installer.ScreenInView);
         Assert.AreEqual((N4N0Installer.ViewTag, true, false), (view.collisionTags.Single(), view.allowSelf, view.allowOthers), "The middle: in its owner's sight or not");
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         var screenParameters = parameters.parameters.Where(p => p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal)).ToList();
         Assert.AreEqual(1 + 1 + 1 + 1 + 1 + N4N0Installer.ScreenLocalValues + 4 + 4 + 4 + 8 + 8 + 4 + 2, screenParameters.Count,
             "Open, Replace, ThumbnailBytes, Version, the pointer, 16 values, 4 each for the eyes and the gaze, Placed, HeldLeft, HeldRight, Size, the fingertips' and aims' 8 each, everyone else's 4, Pinned, Busy");
@@ -531,8 +552,8 @@ public class N4N0Tests
         Assert.AreEqual(((float)N4N0Installer.ScreenVersion, false, VRCExpressionParameters.ValueType.Int), (version.defaultValue, version.saved, version.valueType),
             "The screen says its version: Orbiters - N4N0 knows its pages and how it points");
         Assert.AreEqual(N4N0Installer.ScreenShaderName(72), screen.sharedMaterial.shader.name);
-        Assert.AreEqual(folder + "/N4N0 screen beam.mat", AssetDatabase.GetAssetPath(screen.sharedMaterials[1]), "N4N0's beam, in N4N0's folder too");
-        Assert.AreEqual(folder + "/N4N0 ray.mat", AssetDatabase.GetAssetPath(screen.sharedMaterials[2]), "and the fingertips' rays");
+        Assert.AreEqual(madeIn + "/N4N0 screen beam.mat", AssetDatabase.GetAssetPath(screen.sharedMaterials[1]), "N4N0's beam, in N4N0's folder too");
+        Assert.AreEqual(madeIn + "/N4N0 ray.mat", AssetDatabase.GetAssetPath(screen.sharedMaterials[2]), "and the fingertips' rays");
         var hold = screen.GetComponent<VRCParentConstraint>();
         Assert.AreEqual(root.transform.Find(N4N0Installer.ScreenGlide), hold.Sources[0].SourceTransform, "Held to its glide");
         Assert.IsFalse(hold.FreezeToWorld, "Its place stays, not the screen itself");
@@ -544,7 +565,7 @@ public class N4N0Tests
     public void TheScreenStaysWhereItIsUntilItGlidesBackOrAHandCarriesIt()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -563,7 +584,7 @@ public class N4N0Tests
         Assert.IsTrue(view.All(c => c.localOnly), "Local: nothing in the performance rank");
 
         graph = PlayableGraph.Create("N4N0 placement test");
-        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"));
+        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", n4n0.gameObject.AddComponent<Animator>()).SetSourcePlayable(playable);
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
         playable.SetBool("IsLocal", true);
@@ -640,7 +661,7 @@ public class N4N0Tests
 
         // Its owner's animator decides whether it stays (the drivers run in VRChat only): placed once in sight, no longer
         // placed after a while out of sight, placed while held.
-        var stays = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller").layers.Single(l => l.name == "Screen stays").stateMachine;
+        var stays = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller").layers.Single(l => l.name == "Screen stays").stateMachine;
         bool Drives(string state, bool value) => stays.states.Single(s => s.state.name == state).state.behaviours.OfType<VRCAvatarParameterDriver>()
             .Any(d => d.localOnly && d.parameters.Any(x => x.name == N4N0Installer.ScreenPlaced && x.value == (value ? 1 : 0)));
         Assert.IsTrue(Drives("Following", false) && Drives("Staying", true) && Drives("Holding", true));
@@ -655,7 +676,7 @@ public class N4N0Tests
     public void TheMenuShowsAndPressesWithoutTheBot()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -680,7 +701,7 @@ public class N4N0Tests
             n4n0.Find(N4N0Installer.ScreenGlide).IsChildOf(bot), "The menu, its contacts, pointers and place are no part of the bot");
 
         graph = PlayableGraph.Create("N4N0 bot and menu test");
-        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"));
+        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", n4n0.gameObject.AddComponent<Animator>()).SetSourcePlayable(playable);
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
         playable.SetBool("IsLocal", true);
@@ -738,7 +759,7 @@ public class N4N0Tests
         finally { solver.Release(); }
 
         // Saved and on by default, synced as before: an avatar updated keeps its bot, and no bit is added.
-        var visibleParameter = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset").parameters.Single(p => p.name == N4N0Installer.Visible);
+        var visibleParameter = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset").parameters.Single(p => p.name == N4N0Installer.Visible);
         Assert.AreEqual((true, true, 1f), (visibleParameter.saved, visibleParameter.networkSynced, visibleParameter.defaultValue));
     }
 
@@ -746,11 +767,11 @@ public class N4N0Tests
     public void GrabbingThenRecenteringLeavesTheScreenStillInFrontOfTheEyes()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
-        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         graph = PlayableGraph.Create("N4N0 grab and recenter");
         playable = AnimatorControllerPlayable.Create(graph, controller);
         AnimationPlayableOutput.Create(graph, "N4N0", n4n0.gameObject.AddComponent<Animator>()).SetSourcePlayable(playable);
@@ -862,7 +883,7 @@ public class N4N0Tests
             Assert.AreEqual((N4N0Installer.CardTag, N4N0Installer.CardTouch(right)), (receiver.collisionTags.Single(), receiver.parameter));
             Assert.IsTrue(receiver.allowSelf && receiver.allowOthers && receiver.localOnly, "Its own card and others', on its owner's client only");
         }
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset").parameters;
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset").parameters;
         foreach (var name in new[] { N4N0Installer.CardOut, N4N0Installer.CardHeldLeft, N4N0Installer.CardHeldRight })
             Assert.IsTrue(parameters.Single(p => p.name == name).networkSynced, name + " is synced");
         foreach (bool right in new[] { false, true }) Assert.IsFalse(parameters.Single(p => p.name == N4N0Installer.CardTouch(right)).networkSynced);
@@ -1009,7 +1030,7 @@ public class N4N0Tests
         Assert.IsFalse(screen.gameObject.activeSelf, "Menu on, then off, closes it");
         playable.SetBool(N4N0Installer.ScreenOpen, false);
         Tick(3);
-        var closing = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller").layers.Single(l => l.name == "Screen")
+        var closing = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller").layers.Single(l => l.name == "Screen")
             .stateMachine.states.Single(s => s.state.name == "Closed by menu").state;
         var driver = closing.behaviours.OfType<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>().Single();
         Assert.IsTrue(driver.localOnly);
@@ -1041,7 +1062,7 @@ public class N4N0Tests
     public void TheContactRoomMeasuresWhatTheRealThingsMeasureFromTheirCellOfTheirOwn()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1085,10 +1106,9 @@ public class N4N0Tests
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         foreach (bool options in new[] { false, true })
         {
-            string at = folder + (options ? "/With" : "/Without");
-            AssetDatabase.CreateFolder(folder, options ? "With" : "Without");
-            N4N0Installer.CreatePrefab(at);
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(at + "/N4N0.prefab");
+            // The same N4N0 both times (the shared one): the options go to an instance and their own folder.
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+            string at = madeIn;
             var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             if (options) N4N0Installer.SetOptions(placed.transform, 8, true, false, 72, light: true);
             var top = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(at + "/Menu.asset").controls.Single().subMenu;
@@ -1105,7 +1125,7 @@ public class N4N0Tests
     public void TheGazePointFollowsTheLineOfSightOntoTheScreen()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1182,7 +1202,7 @@ public class N4N0Tests
     public void ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, _) = Humanoid(eyes: 1.2f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1210,7 +1230,7 @@ public class N4N0Tests
             Assert.AreEqual(of, room.Find(copy).GetComponent<VRCRotationConstraint>().Sources[0].SourceTransform);
         }
         Assert.Greater(N4N0Installer.WorldRoomDrop - N4N0Installer.RoomDrop, 5 * 2 + 2 * N4N0Installer.WorldReach, "No cell shared with the contact room");
-        var parameters = AssetDatabase.FindAssets("t:VRCExpressionParameters", new[] { folder }).Select(g => AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(AssetDatabase.GUIDToAssetPath(g))).SelectMany(p => p.parameters).Where(p => p.name.StartsWith("N4N0/World/")).ToList();
+        var parameters = AssetDatabase.FindAssets("t:VRCExpressionParameters", new[] { madeIn }).Select(g => AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(AssetDatabase.GUIDToAssetPath(g))).SelectMany(p => p.parameters).Where(p => p.name.StartsWith("N4N0/World/")).ToList();
         Assert.AreEqual(17, parameters.Count, "The hold, and both anchors' eight values");
         CollectionAssert.IsSubsetOf(new[] { true, false }.SelectMany(eyes => new[] { false, true }.SelectMany(b => Enumerable.Range(0, 4).Select(i => N4N0Installer.WorldValue(b, i, eyes)))).ToList(),
             parameters.Select(p => p.name).ToList());
@@ -1238,7 +1258,7 @@ public class N4N0Tests
     public void AnUpdateKeepsTheAnchorUnlessItWasTakenAway()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        string path = N4N0Installer.CreatePrefab(folder);
+        string path = Made();
         var (avatar, _) = Humanoid(eyes: 1.2f);
         GameObject Place(GameObject prefab)
         {
@@ -1247,6 +1267,7 @@ public class N4N0Tests
             return placed;
         }
         // An older N4N0: its prefab has no anchor (as every N4N0 before Toolkit 0.5.6).
+        Own();
         string olderPath = folder + "/N4N0 older.prefab";
         Assert.IsTrue(AssetDatabase.CopyAsset(path, olderPath));
         var contents = PrefabUtility.LoadPrefabContents(olderPath);
@@ -1273,7 +1294,8 @@ public class N4N0Tests
     public void AnN4N0WithTheFirstAnchorKeepsIt()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        string path = N4N0Installer.CreatePrefab(folder);
+        string path = Made();
+        Own();
         string firstPath = folder + "/N4N0 first anchor.prefab";
         Assert.IsTrue(AssetDatabase.CopyAsset(path, firstPath));
         var contents = PrefabUtility.LoadPrefabContents(firstPath);
@@ -1328,7 +1350,7 @@ public class N4N0Tests
     public void ItPointsAlongTheIndexFingersWithTwoSendersEach()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, _) = Humanoid(eyes: 1.2f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1389,7 +1411,7 @@ public class N4N0Tests
     public void OptionsOfAPlacedN4N0SurviveVrcFurysRevertBeforeAnUpload()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         Assert.AreEqual((8, false, false, 72, false), N4N0Installer.OptionsOf(placed.transform));
         N4N0Installer.SetOptions(placed.transform, 4, true, true);
@@ -1428,7 +1450,7 @@ public class N4N0Tests
     public void AThumbnailSizeN4N0DoesNotOfferReadsAsTheDefaultAndOptionsStillChange()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         var parameters = placed.GetComponents(VrcFury.Component)
             .Select(c => new SerializedObject(c).FindProperty("content.prms"))
@@ -1455,7 +1477,7 @@ public class N4N0Tests
     public void TheLightOptionMakesTheN4N0ALightInItsColour()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         Assert.IsFalse(N4N0Installer.HasLight(placed.transform));
         N4N0Installer.SetOptions(placed.transform, 8, false, false, 72, light: true);
@@ -1535,7 +1557,7 @@ public class N4N0Tests
     public void AnOlderScreenTakesTheCurrentPagesWithItsVersion()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         var renderer = placed.transform.Find(N4N0Installer.ScreenObject).GetComponent<SkinnedMeshRenderer>();
         Assert.IsTrue(N4N0Installer.ScreenCurrent(renderer.sharedMaterial, 72), "A new N4N0's screen is current");
@@ -1561,7 +1583,7 @@ public class N4N0Tests
     public void TheActionMenuHasTwoPicturesAndNeverMoreThanEightControls()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         string[] Names(string options, out VRCExpressionsMenu menu)
         {
@@ -1601,7 +1623,7 @@ public class N4N0Tests
     public void TheRetroLookIsTheScreensMaterialAndStaysThroughOptions()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         var renderer = placed.transform.Find(N4N0Installer.ScreenObject).GetComponent<SkinnedMeshRenderer>();
         Assert.IsFalse(N4N0Installer.RetroOf(placed.transform), "Orbiters' own look by default");
@@ -1661,7 +1683,7 @@ public class N4N0Tests
     // A placed, fitted N4N0 on an avatar, with the Light option by default: the PC N4N0 then has all that phones remove.
     private (Transform avatar, Transform n4n0) Placed(bool light = true)
     {
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, _) = Humanoid(eyes: 1.4f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1731,7 +1753,7 @@ public class N4N0Tests
         // Its Full Controller: the mobile controller alone; the PC N4N0's parameters, then the mobile version; the same menu.
         var full = built.GetComponents(VrcFury.Component).Single();
         var controller = Entries<AnimatorController>(full, "controllers", "controller").Single();
-        Assert.AreEqual(folder + "/N4N0 mobile.controller", AssetDatabase.GetAssetPath(controller));
+        Assert.AreEqual(madeIn + "/N4N0 mobile.controller", AssetDatabase.GetAssetPath(controller));
         var placedFull = n4n0.GetComponents(VrcFury.Component).Single();
         CollectionAssert.AreEqual(Entries<VRCExpressionParameters>(placedFull, "prms", "parameters"), Entries<VRCExpressionParameters>(full, "prms", "parameters"));
         CollectionAssert.AreEqual(Entries<VRCExpressionsMenu>(placedFull, "menus", "menu"), Entries<VRCExpressionsMenu>(full, "menus", "menu"));
@@ -1784,7 +1806,7 @@ public class N4N0Tests
     public void TheMobileN4N0ShowsThePcOnesExpressions()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var root = PlayMobile(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder)));
+        var root = PlayMobile(AssetDatabase.LoadAssetAtPath<GameObject>(Made()));
         var model = root.transform.Find(N4N0Installer.MobileBody).GetComponent<SkinnedMeshRenderer>();
         var pc = root.transform.Find(N4N0Installer.Body).GetComponent<SkinnedMeshRenderer>();
         Assert.AreEqual(pc.sharedMesh, model.sharedMesh, "The PC N4N0's model");
@@ -1850,7 +1872,7 @@ public class N4N0Tests
     public void TheMobileTintFollowsTheLightsColour()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var root = PlayMobile(AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder)));
+        var root = PlayMobile(AssetDatabase.LoadAssetAtPath<GameObject>(Made()));
         var renderer = root.transform.Find(N4N0Installer.MobileBody).GetComponent<SkinnedMeshRenderer>();
         Color Glow() { var block = new MaterialPropertyBlock(); renderer.GetPropertyBlock(block); return block.GetColor("_EmissionColor"); }
         Tick(5);
@@ -1883,7 +1905,7 @@ public class N4N0Tests
     public void TheMobileN4N0FitsTheAvatarBesideThePcOne()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var (avatar, head) = Humanoid(eyes: 1.2f);
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);
@@ -1924,7 +1946,7 @@ public class N4N0Tests
         var root = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(root, scene);
         graph = PlayableGraph.Create("N4N0 test");
-        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"));
+        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
         return root;
@@ -1937,7 +1959,7 @@ public class N4N0Tests
         SceneManager.MoveGameObjectToScene(root, scene);
         root.transform.Find(N4N0Installer.Mobile).gameObject.SetActive(true);
         graph = PlayableGraph.Create("N4N0 mobile test");
-        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0 mobile.controller"));
+        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0 mobile.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
         return root;

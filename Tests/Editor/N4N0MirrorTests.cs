@@ -21,15 +21,21 @@ public class N4N0MirrorTests
 {
     private TestUndoSandbox sandbox;
     private string folder;
+    // The folder of the N4N0 a test reads: its own, or the shared one (Made).
+    private string madeIn;
     private Scene scene;
     private PlayableGraph graph;
     private AnimatorControllerPlayable playable;
+
+    // The shared N4N0s its tests read, made before them (SharedN4N0.MakeBeforeTests).
+    [OneTimeSetUp] public void MakeShared() => SharedN4N0.MakeBeforeTests((8, 72));
 
     [SetUp]
     public void SetUp()
     {
         sandbox = TestUndoSandbox.Begin();
         folder = "Assets/__OrbitersN4N0MirrorTest-" + Guid.NewGuid().ToString("N");
+        madeIn = folder;
         scene = EditorSceneManager.NewPreviewScene();
     }
 
@@ -40,13 +46,28 @@ public class N4N0MirrorTests
         EditorSceneManager.ClosePreviewScene(scene);
         AssetDatabase.DeleteAsset(folder);
         sandbox.End();
+        SharedN4N0.CheckUnchanged();
+    }
+
+    // The shared N4N0 (SharedN4N0) for a test that only reads it; its files are then madeIn's.
+    private string Made(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes)
+    {
+        string path = SharedN4N0.Prefab(textSync, thumbnailBytes);
+        madeIn = SharedN4N0.FolderOf(path);
+        return path;
+    }
+
+    // This test's own folder, for files it makes beside the shared N4N0.
+    private void Own()
+    {
+        if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", folder.Substring("Assets/".Length));
     }
 
     [Test]
     public void N4N0CarriesTheMirrorsCameraOnItsOwnersLineOfSight()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var root = prefab.transform;
         Assert.IsTrue(N4N0Installer.HasMirror(root));
         var mirror = root.Find(N4N0Installer.Mirror);
@@ -68,9 +89,9 @@ public class N4N0MirrorTests
         var texture = camera.targetTexture;
         Assert.AreEqual((384, 216, 1), (texture.width, texture.height, texture.antiAliasing));
         Assert.IsTrue(texture.sRGB);
-        Assert.AreEqual(folder + "/N4N0 mirror.renderTexture", AssetDatabase.GetAssetPath(texture), "in N4N0's folder, which its gallery package carries");
+        Assert.AreEqual(madeIn + "/N4N0 mirror.renderTexture", AssetDatabase.GetAssetPath(texture), "in N4N0's folder, which its gallery package carries");
 
-        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
+        var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
         foreach (var (name, type) in new[]
                  {
@@ -89,7 +110,7 @@ public class N4N0MirrorTests
     public void ItRendersEveryOtherFrameOnItsOwnersClientAndFreezesInTheWorld()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var root = Play(prefab).transform;
         var camera = root.Find(N4N0Installer.MirrorCamera).GetComponent<Camera>();
         var hold = root.Find(N4N0Installer.Mirror).GetComponent<VRCParentConstraint>();
@@ -135,7 +156,7 @@ public class N4N0MirrorTests
         Assert.IsFalse(hold.FreezeToWorld);
 
         // Every state sets what its layer animates: the camera, its field of view and the screen's switch.
-        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
+        var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         var cameraLayer = controller.layers.Single(l => l.name == "Mirror camera").stateMachine;
         foreach (var state in cameraLayer.states.Select(s => s.state))
         {
@@ -149,7 +170,7 @@ public class N4N0MirrorTests
     public void APhoneBuildHasNoMirrorAndTheHookRunsBeforeVRCFury()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var copy = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(copy, scene);
         N4N0Installer.KeepPlatformPart(copy, mobile: true);
@@ -163,7 +184,7 @@ public class N4N0MirrorTests
     public void TheBuildPointsTheCameraAtWhatTheScreenShows()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var copy = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(copy, scene);
         var renderer = N4N0Installer.ScreenRenderer(copy.transform);
@@ -192,7 +213,7 @@ public class N4N0MirrorTests
         var root = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(root, scene);
         graph = PlayableGraph.Create("N4N0 mirror test");
-        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"));
+        playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); graph.Play();
         return root;
