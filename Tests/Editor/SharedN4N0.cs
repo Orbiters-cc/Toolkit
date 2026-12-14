@@ -39,7 +39,18 @@ namespace Orbiters.Toolkit.Editor.Tests
             // What making it left unsaved is part of it: saved now, so a test's teardown save only shows the test's changes.
             AssetDatabase.SaveAssets();
             Made[key] = (path, Hashes(FolderOf(path)));
+            Keep(FolderOf(path), "made", null);
             return path;
+        }
+
+        /// <summary>
+        /// Makes these before a fixture's tests ([OneTimeSetUp]), outside every test's <see cref="TestUndoSandbox"/>: making
+        /// N4N0 records Undo steps (the controllers' blend tree children among them), and a test's sandbox reverts every step
+        /// taken during the test, which would leave the shared controllers empty. One made during a test fails that test.
+        /// </summary>
+        public static void MakeBeforeTests(params (int textSync, int thumbnailBytes)[] settings)
+        {
+            foreach (var (textSync, thumbnailBytes) in settings) Prefab(textSync, thumbnailBytes);
         }
 
         public static string FolderOf(string path) => path.Substring(0, path.LastIndexOf('/'));
@@ -60,6 +71,7 @@ namespace Orbiters.Toolkit.Editor.Tests
                 var files = now.Keys.Union(entry.Value.files.Keys)
                     .Where(f => !now.TryGetValue(f, out var a) || !entry.Value.files.TryGetValue(f, out var b) || a != b).ToList();
                 if (files.Count == 0) continue;
+                Keep(folder, "changed", files);
                 changed.Add(folder + ": " + string.Join(", ", files.Take(6).Select(f => f.Substring(folder.Length + 1))) + (files.Count > 6 ? ", ..." : ""));
                 Made.Remove(entry.Key);
                 AssetDatabase.DeleteAsset(folder);
@@ -72,6 +84,18 @@ namespace Orbiters.Toolkit.Editor.Tests
         {
             foreach (var entry in Made.Values) AssetDatabase.DeleteAsset(FolderOf(entry.path));
             Made.Clear();
+        }
+
+        // With ORBITERS_SHARED_N4N0_KEEP set to a folder, copies of the shared files as made and as a test left them, to
+        // see what changed.
+        private static void Keep(string folder, string when, List<string> files)
+        {
+            string keep = Environment.GetEnvironmentVariable("ORBITERS_SHARED_N4N0_KEEP");
+            if (string.IsNullOrEmpty(keep)) return;
+            string to = Path.Combine(keep, folder.Substring(folder.LastIndexOf('/') + 1), when);
+            Directory.CreateDirectory(to);
+            foreach (var file in files ?? Directory.GetFiles(folder, "*.controller").Select(f => f.Replace('\\', '/')).ToList())
+                if (File.Exists(file)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
         }
 
         // Each file of the folder (its .meta files too) by its path, with the hash of its bytes; none when the folder is gone.

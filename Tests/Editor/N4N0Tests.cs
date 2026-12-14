@@ -35,6 +35,9 @@ public class N4N0Tests
     private AnimatorControllerPlayable playable;
     private readonly List<Object> owned = new List<Object>();
 
+    // The shared N4N0s its tests read, made before them (SharedN4N0.MakeBeforeTests).
+    [OneTimeSetUp] public void MakeShared() => SharedN4N0.MakeBeforeTests((8, 72), (4, 72), (16, 72), (8, 128));
+
     [SetUp]
     public void SetUp()
     {
@@ -1103,10 +1106,9 @@ public class N4N0Tests
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         foreach (bool options in new[] { false, true })
         {
-            string at = folder + (options ? "/With" : "/Without");
-            AssetDatabase.CreateFolder(folder, options ? "With" : "Without");
-            N4N0Installer.CreatePrefab(at);
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(at + "/N4N0.prefab");
+            // The same N4N0 both times (the shared one): the options go to an instance and their own folder.
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+            string at = madeIn;
             var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             if (options) N4N0Installer.SetOptions(placed.transform, 8, true, false, 72, light: true);
             var top = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(at + "/Menu.asset").controls.Single().subMenu;

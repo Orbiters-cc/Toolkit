@@ -26,6 +26,9 @@ public sealed class N4N0PartsTests
     private string madeIn;
     private Scene scene;
 
+    // The shared N4N0s its tests read, made before them (SharedN4N0.MakeBeforeTests).
+    [OneTimeSetUp] public void MakeShared() => SharedN4N0.MakeBeforeTests((8, 72));
+
     [SetUp] public void SetUp()
     {
         sandbox = TestUndoSandbox.Begin();

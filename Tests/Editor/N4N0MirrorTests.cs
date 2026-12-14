@@ -27,6 +27,9 @@ public class N4N0MirrorTests
     private PlayableGraph graph;
     private AnimatorControllerPlayable playable;
 
+    // The shared N4N0s its tests read, made before them (SharedN4N0.MakeBeforeTests).
+    [OneTimeSetUp] public void MakeShared() => SharedN4N0.MakeBeforeTests((8, 72));
+
     [SetUp]
     public void SetUp()
     {
