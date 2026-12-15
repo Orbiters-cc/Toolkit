@@ -1603,12 +1603,27 @@ public class N4N0Tests
         Assert.AreEqual(.8f, played.color.r, .025f);
         Assert.Less(played.color.g, .01f);
         Assert.Less(played.range, 2);
+        // A dark receiver without a ForwardAdd pass must also see the movie's colour.
+        var spill = played.GetComponentInChildren<MeshRenderer>(true);
+        Assert.IsNotNull(spill);
+        Assert.IsTrue(spill.enabled);
+        var sphere = spill.GetComponent<MeshFilter>().sharedMesh;
+        Assert.IsNotNull(sphere);
+        Assert.AreEqual(.20f, sphere.bounds.extents.z * spill.transform.localScale.z, .001f,
+            "The glow must stop short of the screen 22 cm behind the lamp");
+        Assert.AreEqual("Orbiters/N4N0 Video Spill", spill.sharedMaterial.shader.name);
+        Assert.IsFalse(ShaderUtil.ShaderHasError(spill.sharedMaterial.shader));
+        var spillColour = new MaterialPropertyBlock();
+        spill.GetPropertyBlock(spillColour);
+        Assert.AreEqual(played.color.r, spillColour.GetFloat("_Red"), .01f);
+        Assert.AreEqual(0, spillColour.GetFloat("_Blue"), .01f);
         var follow = played.GetComponent<VRCParentConstraint>();
         Assert.AreEqual(.5f, follow.Sources[1].Weight, .01f);
         Assert.AreEqual(.5f, follow.Sources[2].Weight, .01f);
         playable.SetBool(N4N0Installer.Light, true);
         Tick(20);
         Assert.AreEqual(1, follow.Sources[0].Weight, .01f, "the lamp takes precedence");
+        Assert.IsFalse(spill.enabled, "the manual lamp must not draw a video glow");
         Assert.AreEqual(3.75f, played.range, .01f, "restore the avatar-scaled range");
         Assert.AreEqual(N4N0Installer.LightBright, played.intensity, .01f);
         playable.SetBool(N4N0Installer.Light, false);

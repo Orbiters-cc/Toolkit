@@ -76,9 +76,40 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 foreach (var end in new[] { HandScreenInstaller.Frame, HandScreenInstaller.Far })
                     place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * .22f, Vector3.zero));
                 place.IsActive = true; place.Locked = true;
+                AddVideoSpill(go.transform);
             }
             // The animator turns it on.
             go.SetActive(false);
+        }
+
+        private const string Spill = LightObject + "/Video spill";
+        private static readonly string[] SpillChannels = { "_Red", "_Green", "_Blue" };
+
+        // One small closed mesh for the receiver-independent part of the light. The screen
+        // is 22 cm behind the lamp, outside the 20 cm half-depth, so the marks stay intact.
+        private static void AddVideoSpill(Transform lamp)
+        {
+            const string path = OptionsFolder + "Video spill";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path + ".mat");
+            if (material == null)
+            {
+                System.IO.Directory.CreateDirectory(OptionsFolder);
+                AssetDatabase.ImportAsset(OptionsFolder.TrimEnd('/'));
+                var shader = CopyShader("Packages/orbiters.toolkit/Editor/VRChat/N4N0PlayerSpill.shader.txt", path + ".shader");
+                material = new Material(shader) { name = "Video spill" };
+                AssetDatabase.CreateAsset(material, path + ".mat");
+            }
+            var spill = Child(lamp, "Video spill");
+            // Sphere.fbx has unit radius. Leave a 2 cm gap before the display.
+            spill.localScale = new Vector3(.45f, .31f, .20f);
+            spill.gameObject.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            var renderer = spill.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            renderer.enabled = false;
         }
 
         // As far as N4N0 is large: the light's range never scales with its object.
@@ -222,6 +253,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             {
                 var clip = new AnimationClip { name = "Player " + "rgb"[i] };
                 Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Color." + "rgb"[i], 1);
+                Curve(clip, Spill, typeof(MeshRenderer), "material." + SpillChannels[i], 1);
                 channels.Add(new ChildMotion { directBlendParameter = Smoothed(i), timeScale = 1, motion = clip });
             }
             var glow = HeldPropRig.State(controller, machine, "Video", new BlendTree
@@ -240,6 +272,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             for (int i = 0; i < 3; i++)
                 Curve(clip, LightObject, typeof(VRCParentConstraint), "Sources.source" + i + ".Weight",
                     player ? (i == 0 ? 0 : .5f) : (i == 0 ? 1 : 0));
+            Curve(clip, Spill, typeof(MeshRenderer), "m_Enabled", player ? 1 : 0);
+            foreach (var channel in SpillChannels) Curve(clip, Spill, typeof(MeshRenderer), "material." + channel, 0);
             if (player) Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", 1.65f);
         }
 
