@@ -1,5 +1,10 @@
 # Orbiters Toolkit
 
+## 0.5.23 — 2026-12-15
+
+- N4N0 reports whether your left hand, your right hand or a guest is holding the hand player so the desktop app can follow it.
+- With Light enabled, the hand player can use the existing lamp for video colour. Turning the lamp on by hand keeps its own colour.
+
 ## 0.5.22 — 2026-12-15
 
 - N4N0 now enables texture streaming on generated textures so avatars can pass the VRChat SDK's mipmap check.
