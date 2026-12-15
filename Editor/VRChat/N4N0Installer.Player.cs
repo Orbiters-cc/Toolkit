@@ -13,7 +13,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// <summary>
     /// N4N0's hand player (screen version <see cref="ScreenPlayer"/>; Orbiters contracts, Docs/n4n0.md, Hand player): a screen
     /// of N4N0's own, Hand screen's rig unchanged under N4N0's names (<see cref="PlayerRig"/>): it appears before its owner's
-    /// eyes and stays there in the world, one hand carries it, both stretch it. It shows the world's video, as Hand screen
+    /// eyes and stays there in the world, one hand carries it, a second hand can take over. It shows the world's video, as Hand screen
     /// does (world video, mode A), or a card Orbiters - N4N0 recognises (my video, mode B): a light field with N4N0-Quad5's
     /// marks and tag, and a QR code for whoever has no N4N0; Orbiters - N4N0 draws the video over it for everyone who has.
     /// <para>
@@ -30,6 +30,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
         public const string PlayerHeldLeft = "N4N0/Player/HeldLeft", PlayerHeldRight = "N4N0/Player/HeldRight", PlayerCrossed = "N4N0/Player/Crossed";
         /// <summary>Local: a pulse lets go of the hold.</summary>
         public const string PlayerDrop = "N4N0/Player/Drop";
+        /// <summary>Local OSC readback of the active placement source: 0 free, 1 left, 2 right, 3 another player.</summary>
+        public const string PlayerHolder = "N4N0/Player/Holder";
         /// <summary>The first screen version with the hand player.</summary>
         public const int ScreenPlayer = 19;
         // Under Shown, as the card: phones drop it with the PC N4N0 (no custom shader draws there).
@@ -53,7 +55,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             GrabLeftHandle = "N4N0/Player/GrabLeft", GrabRightHandle = "N4N0/Player/GrabRight",
             LeftAtLeft = "N4N0/Player/LeftAtLeft", RightAtLeft = "N4N0/Player/RightAtLeft",
             LeftAtRight = "N4N0/Player/LeftAtRight", RightAtRight = "N4N0/Player/RightAtRight",
-            Respawn = PlayerRespawn, HandRadius = .12f, CarryWithWrist = true,
+            Holder = PlayerHolder, Respawn = PlayerRespawn, HandRadius = .12f, CarryWithWrist = true,
         };
 
         private const string PlayerShaderTemplate = "Packages/orbiters.toolkit/Editor/VRChat/N4N0HandPlayer.shader.txt";
@@ -157,6 +159,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             parameters.Add(Parameter(PlayerHeldRight));
             parameters.Add(Parameter(PlayerCrossed));
             parameters.Add(Parameter(PlayerDrop, synced: false));
+            parameters.Add(Parameter(PlayerHolder, synced: false, type: VRCExpressionParameters.ValueType.Int));
             controls.Add(Control("Hand player", VRCExpressionsMenu.Control.ControlType.Toggle, PlayerOpen));
         }
 

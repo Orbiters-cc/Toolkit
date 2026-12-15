@@ -78,10 +78,10 @@ public class N4N0HandPlayerTests
         foreach (var handle in new[] { HandScreenInstaller.LeftHandle, HandScreenInstaller.RightHandle })
         {
             var follow = player.Find(handle).GetComponent<VRCParentConstraint>();
-            Assert.AreEqual(HandScreenInstaller.HandleSources, follow.Sources.Count, handle + ": home, both palms, both carried");
+            Assert.AreEqual(HandScreenInstaller.HandleSources + 2, follow.Sources.Count, handle + ": home, both palms, both carried and two guest grips");
             Assert.IsTrue(follow.RebakeOffsetsWhenUnfrozen);
         }
-        CollectionAssert.AreEquivalent(new[] { "N4N0/Player/GrabLeft", "N4N0/Player/GrabRight" }, player.GetComponentsInChildren<VRCPhysBone>(true).Select(p => p.parameter));
+        CollectionAssert.AreEquivalent(new[] { "N4N0/Player/GrabLeft", "N4N0/Player/GrabRight", "N4N0/Player/GrabLeftGuest", "N4N0/Player/GrabRightGuest" }, player.GetComponentsInChildren<VRCPhysBone>(true).Select(p => p.parameter));
         Assert.IsTrue(player.GetComponentsInChildren<VRCPhysBone>(true).All(p => !p.enabled), "the grabs wait off until it opens");
         var hands = player.GetComponentsInChildren<VRCContactReceiver>(true).ToList();
         Assert.AreEqual(4, hands.Count);
@@ -108,16 +108,17 @@ public class N4N0HandPlayerTests
 
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset").parameters;
         var mine = parameters.Where(p => p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal)).ToList();
-        CollectionAssert.AreEqual(new[] { N4N0Installer.PlayerOpen, N4N0Installer.PlayerHeldLeft, N4N0Installer.PlayerHeldRight, N4N0Installer.PlayerCrossed, N4N0Installer.PlayerDrop },
+        CollectionAssert.AreEqual(new[] { N4N0Installer.PlayerOpen, N4N0Installer.PlayerHeldLeft, N4N0Installer.PlayerHeldRight, N4N0Installer.PlayerCrossed, N4N0Installer.PlayerDrop, N4N0Installer.PlayerHolder },
             mine.Select(p => p.name).ToArray());
-        CollectionAssert.AreEqual(new[] { true, true, true, true, false }, mine.Select(p => p.networkSynced).ToArray(), "4 synced bits, Drop local");
-        Assert.IsTrue(mine.All(p => p.valueType == VRCExpressionParameters.ValueType.Bool && !p.saved && p.defaultValue == 0));
+        CollectionAssert.AreEqual(new[] { true, true, true, true, false, false }, mine.Select(p => p.networkSynced).ToArray(), "4 synced bits, Drop local");
+        Assert.IsTrue(mine.All(p => p.valueType == (p.name == N4N0Installer.PlayerHolder ? VRCExpressionParameters.ValueType.Int : VRCExpressionParameters.ValueType.Bool) && !p.saved && p.defaultValue == 0));
         CollectionAssert.AreEqual(N4N0Installer.HandPlayerReserved.ToList(), mine.Where(p => p.networkSynced).Select(p => p.name).ToList(), "the room the budget kept");
 
         var more = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(madeIn + "/Menu.asset").controls.Single().subMenu.controls.Single(c => c.name == "More").subMenu;
         var toggle = more.controls.Single(c => c.name == "Hand player");
         Assert.AreEqual((VRCExpressionsMenu.Control.ControlType.Toggle, N4N0Installer.PlayerOpen), (toggle.type, toggle.parameter.name));
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
+        Assert.IsTrue(VrcFury.IsGlobalParameter(full, N4N0Installer.PlayerHolder), "OSC receives the holder under its public name");
         Assert.IsTrue(VrcFury.IsGlobalParameter(full, N4N0Installer.PlayerOpen), "OSC finds it by its name");
     }
 
@@ -243,6 +244,50 @@ public class N4N0HandPlayerTests
             var freeze = AnimationUtility.GetCurveBindings((AnimationClip)state.motion).Where(b => b.propertyName == "FreezeToWorld").ToArray();
             Assert.IsTrue(freeze.Length > 0 && freeze.All(b => AnimationUtility.GetEditorCurve((AnimationClip)state.motion, b).keys[0].value == 0), state.name + " unfrozen");
         }
+        Object.DestroyImmediate(root);
+    }
+
+    [Test]
+    public void HolderFollowsTheCarryingHandAcrossTwoHandedGrabsAndGuests()
+    {
+        var root = Play(8);
+        var rig = N4N0Installer.PlayerRig;
+        playable.SetBool("IsLocal", true);
+        playable.SetBool(rig.Enabled, true);
+        void Expect(int holder)
+        {
+            Tick(8);
+            Assert.AreEqual(holder, playable.GetInteger(rig.Holder));
+        }
+        Expect(0);
+        foreach (var side in new[] { 0, 1 })
+        {
+            var guest = root.transform.Find(rig.Prefix + HandScreenInstaller.GuestBase(side) + "/Grab").GetComponent<VRCPhysBone>();
+            Assert.IsFalse(guest.grabFilter.allowSelf);
+            Assert.IsTrue(guest.grabFilter.allowOthers);
+            playable.SetBool(guest.parameter + "_IsGrabbed", true);
+            Expect(3);
+            foreach (var handle in new[] { HandScreenInstaller.LeftHandle, HandScreenInstaller.RightHandle })
+            {
+                var constraint = root.transform.Find(rig.Prefix + handle).GetComponent<VRCParentConstraint>();
+                Assert.AreEqual(1, constraint.Sources[HandScreenInstaller.HandleSources + side].Weight);
+                Assert.IsFalse(constraint.FreezeToWorld);
+            }
+            playable.SetBool(guest.parameter + "_IsGrabbed", false);
+            Expect(0);
+        }
+        playable.SetInteger("GestureRight", 1);
+        playable.SetBool(rig.GrabRightHandle + "_IsGrabbed", true);
+        playable.SetBool(rig.RightAtRight, true);
+        Expect(2);
+        playable.SetInteger("GestureLeft", 1);
+        playable.SetBool(rig.GrabLeftHandle + "_IsGrabbed", true);
+        playable.SetBool(rig.LeftAtLeft, true);
+        Expect(2);
+        playable.SetInteger("GestureRight", 0);
+        Expect(1);
+        playable.SetBool(rig.Enabled, false);
+        Expect(0);
         Object.DestroyImmediate(root);
     }
 
@@ -410,7 +455,9 @@ public class N4N0HandPlayerTests
                 if (active == null) continue;
                 foreach (var driver in active.behaviours.OfType<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>())
                     if (!driver.localOnly || playable.GetBool("IsLocal"))
-                        foreach (var set in driver.parameters) playable.SetBool(set.name, set.value > .5f);
+                        foreach (var set in driver.parameters)
+                            if (set.name == N4N0Installer.PlayerHolder) playable.SetInteger(set.name, (int)set.value);
+                            else playable.SetBool(set.name, set.value > .5f);
             }
         }
     }

@@ -70,7 +70,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             public string Prefix = "", Layers = "", Assets = "";
             public string Enabled, HeldLeft, HeldRight, Crossed, Drop, GrabLeftHandle, GrabRightHandle, LeftAtLeft, RightAtLeft, LeftAtRight, RightAtRight;
             /// <summary>When set, the animator bool that brings the rig back home before its owner's eyes (a size change).</summary>
-            public string Respawn;
+            public string Respawn, Holder;
+            public string Guest(int side) => (side == 0 ? GrabLeftHandle : GrabRightHandle) + "Guest";
             public float HandRadius = .22f;
             /// <summary>
             /// One hand carries the screen as the hand turns (the palm itself, wrist and all), not by the palm's frame that faces
@@ -136,6 +137,36 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var left = Handle(root, LeftHandle, leftHome, grips, rig.GrabLeftHandle, rig.LeftAtLeft, rig.RightAtLeft, rig.HandRadius, rig.CarryWithWrist);
             var right = Handle(root, RightHandle, rightHome, grips, rig.GrabRightHandle, rig.LeftAtRight, rig.RightAtRight, rig.HandRadius, rig.CarryWithWrist);
 
+            if (rig.Holder != null)
+            {
+                // A guest has no wrist transform on this avatar. As in HeldPropRig, the base follows the
+                // resting prop until grabbed, then freezes. Both handles follow the same moving tip.
+                var handles = new[] { left, right };
+                for (int side = 0; side < handles.Length; side++)
+                {
+                    var basis = HeldPropRig.Child(root, GuestBase(side));
+                    basis.position = handles[side].position;
+                    var anchor = basis.gameObject.AddComponent<VRCParentConstraint>();
+                    anchor.Sources.Add(new VRCConstraintSource(handles[side], 1));
+                    anchor.RebakeOffsetsWhenUnfrozen = false;
+                    anchor.IsActive = true; anchor.Locked = true;
+                    var bone = HeldPropRig.Child(basis, "Grab");
+                    var tip = HeldPropRig.Child(bone, "Grip");
+                    tip.localPosition = Vector3.up * .02f;
+                    var guest = HeldPropRig.GrabChain(bone, .1f, rig.Guest(side), othersGrab: false);
+                    var filter = guest.grabFilter;
+                    filter.allowSelf = false; filter.allowOthers = true;
+                    guest.grabFilter = filter;
+                    // Copy only translation. A stretching PhysBone rotates along its chain, not with the wrist.
+                    var source = HeldPropRig.Child(basis, "Source");
+                    var position = source.gameObject.AddComponent<VRCPositionConstraint>();
+                    position.Sources.Add(new VRCConstraintSource(tip, 1));
+                    position.IsActive = true; position.Locked = true;
+                    foreach (var handle in handles)
+                        handle.GetComponent<VRCParentConstraint>().Sources.Add(new VRCConstraintSource(source, 0));
+                }
+            }
+
             // The frame runs from the left handle towards the right one, upright as the left handle is (turned as a palm's
             // Carry frame, never as a wrist); Far sits on the right handle, so its position in the frame is the screen's
             // width. Held from behind (crossed), it shows its back.
@@ -189,6 +220,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // where it was taken; the animator sets the others back to 0, so a handle in a hand sits on its palm. Its short
         // PhysBone chain only reports the grab; nothing follows it. <paramref name="withWrist"/>: the carried sources are the
         // palms themselves, so a screen carried in one hand turns with it (<see cref="Rig.CarryWithWrist"/>).
+        internal static string GuestBase(int side) => side == 0 ? "Left guest" : "Right guest";
+
         private static Transform Handle(Transform root, string name, Transform home, Transform[] grips, string grab, string leftAt, string rightAt, float handRadius, bool withWrist = false)
         {
             var handle = HeldPropRig.Child(root, name); handle.position = home.position;

@@ -71,6 +71,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var bools = new List<string> { rig.Enabled, rig.HeldLeft, rig.HeldRight, rig.Crossed, rig.Drop, rig.GrabLeftHandle + "_IsGrabbed", rig.GrabRightHandle + "_IsGrabbed",
                 rig.LeftAtLeft, rig.RightAtLeft, rig.LeftAtRight, rig.RightAtRight, "IsLocal" };
             if (rig.Respawn != null) bools.Add(rig.Respawn);
+            if (rig.Holder != null)
+            {
+                controller.AddParameter(rig.Holder, AnimatorControllerParameterType.Int);
+                for (int side = 0; side < 2; side++) bools.Add(rig.Guest(side) + "_IsGrabbed");
+            }
             foreach (var parameter in bools)
                 if (!controller.parameters.Any(p => p.name == parameter)) controller.AddParameter(parameter, AnimatorControllerParameterType.Bool);
             foreach (var gesture in new[] { "GestureLeft", "GestureRight" })
@@ -89,6 +94,22 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // One update world-frozen before another hold: unfreezing measures where each handle is from its new source, so
             // a screen carried in one hand keeps its place (handles on a palm go onto it the next update).
             var caught = holds.Select(h => State(controller, machine, h.Name + " catch", Pose(rig, true, true, h.Left, h.Right, false))).ToArray();
+            // The placement layer knows which hand actually carries a two-handed screen. Reading
+            // contacts or the two grip booleans alone would lose that ordering on a hand-off.
+            void Report(AnimatorState state, int holder)
+            {
+                if (rig.Holder == null) return;
+                var driver = state.AddStateMachineBehaviour<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>();
+                driver.localOnly = true;
+                driver.parameters.Add(new VRC.SDKBase.VRC_AvatarParameterDriver.Parameter { name = rig.Holder, value = holder });
+            }
+            Report(off, 0); Report(spawn, 0); Report(dropped, 0);
+            for (int i = 0; i < held.Length; i++)
+            {
+                Report(held[i], i + 1);
+                Report(caught[i], i + 1);
+                if (rig.Holder != null) Transition(caught[i], held[i], Held(rig, true, true));
+            }
             machine.defaultState = off;
             Transition(off, spawn, (rig.Enabled, AnimatorConditionMode.If, 0));
             foreach (var state in new[] { spawn, dropped }.Concat(held).Concat(caught))
@@ -99,6 +120,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 // updates unfrozen: on the one it unfreezes, VRChat measures every source's offset where the handle is (it
                 // would stay where it was, seen live 2026-12-13); the next takes the animated 0 home.
                 var unfreeze = State(controller, machine, "Respawn", Pose(rig, true, false, 0, 0, true, toHome: true));
+                Report(unfreeze, 0);
                 DriveEverywhere(unfreeze, (rig.Respawn, false));
                 DriveEverywhere(spawn, (rig.Respawn, false));
                 Transition(unfreeze, spawn, (rig.Enabled, AnimatorConditionMode.If, 0));
@@ -121,6 +143,22 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Transition(held[i], dropped, none);
                 Transition(caught[i], dropped, none);
             }
+            if (rig.Holder == null) return;
+            for (int side = 0; side < 2; side++)
+            {
+                var source = HandleSources + side;
+                var guest = State(controller, machine, GuestBase(side), Pose(rig, true, false, source, source, true));
+                Report(guest, 3);
+                string grabbed = rig.Guest(side) + "_IsGrabbed";
+                Transition(dropped, guest, none.Append((grabbed, AnimatorConditionMode.If, 0f))
+                    .Append((rig.Drop, AnimatorConditionMode.IfNot, 0f)).ToArray());
+                Transition(guest, off, (rig.Enabled, AnimatorConditionMode.IfNot, 0));
+                Transition(guest, spawn, (rig.Respawn, AnimatorConditionMode.If, 0));
+                Transition(guest, dropped, (rig.Drop, AnimatorConditionMode.If, 0));
+                Transition(guest, caught[0], (rig.HeldLeft, AnimatorConditionMode.If, 0));
+                Transition(guest, caught[1], (rig.HeldRight, AnimatorConditionMode.If, 0));
+                Transition(guest, dropped, (grabbed, AnimatorConditionMode.IfNot, 0));
+            }
         }
 
         private static AnimationClip Pose(Rig rig, bool visible, bool frozen, int left, int right, bool grabbable, bool toHome = false)
@@ -137,9 +175,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 foreach (string axis in new[] { "x", "y", "z" })
                     Curve(clip, handle, typeof(VRCParentConstraint), "Sources.source" + source + "." + offset + "." + axis, 0);
                 Curve(clip, handle, typeof(VRCParentConstraint), "FreezeToWorld", frozen ? 1 : 0);
-                for (int source = 0; source < HandleSources; source++)
+                for (int source = 0; source < HandleSources + (rig.Holder == null ? 0 : 2); source++)
                     Curve(clip, handle, typeof(VRCParentConstraint), "Sources.source" + source + ".Weight", source == holder ? 1 : 0);
                 Curve(clip, handle + "/Grab", typeof(VRCPhysBone), "m_Enabled", grabbable ? 1 : 0);
+            }
+            if (rig.Holder != null)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    var path = rig.Prefix + GuestBase(side);
+                    bool carrying = left == HandleSources + side;
+                    Curve(clip, path, typeof(VRCParentConstraint), "FreezeToWorld", carrying ? 1 : 0);
+                    Curve(clip, path + "/Grab", typeof(VRCPhysBone), "m_Enabled", carrying || (visible && frozen && grabbable) ? 1 : 0);
+                }
             }
             Curve(clip, rig.Prefix + Frame, typeof(GameObject), "m_IsActive", visible ? 1 : 0);
             return clip;
