@@ -1,5 +1,19 @@
 # Orbiters Toolkit
 
+## Checking a release
+
+Run `dotnet run --project ci/ReleaseCheck~ -- dev path/to/package.json` with .NET 8.
+Use `production` for a public release. The four package workflows check the manifest
+inside the finished ZIP before creating a tag. My Avatar checks each gallery variant
+in the editor and in batch mode. The server repeats the check for direct uploads.
+All use the Toolkit installer planner with the selected server's approved catalog,
+the current Orbiters tools and the candidate. A local checkout cannot supply a missing version.
+
+Release dependencies first. Wait for the new version to appear in the target catalog
+before publishing a dependent package or asset. If the listing cannot be verified,
+retry after it recovers. When changing the planner, update the Toolkit revision pinned
+in My Avatar, Mixer, MCB and the backend Dockerfile together.
+
 ## 0.5.21 — 2026-12-14
 
 - **N4N0's hand player stays with your hand**: carried in one hand it turns with your wrist instead of always facing

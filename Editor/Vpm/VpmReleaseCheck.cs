@@ -35,14 +35,23 @@ namespace Orbiters.Toolkit.Editor.Vpm
         {
             var feed = new Feed(available);
             var roots = dependencies.ToList();
+            // The version of each current tool is fixed. Include its direct asks up front so the solver
+            // reports the missing dependency even when it already chose that dependency before the tool.
+            void Pin(VpmCandidate package)
+            {
+                string label = package.Id + " " + package.Version;
+                roots.Add(new Requirement(package.Id, package.Version, label));
+                foreach (var dependency in package.Dependencies)
+                    roots.Add(new Requirement(dependency.Key, dependency.Value, label));
+            }
             // The two retired packages were absorbed into Mixer and Toolkit. They are still downloadable
             // for old projects but cannot be installed alongside their replacements.
             foreach (var package in feed.Current.Where(p => p.Id.StartsWith("orbiters.", StringComparison.OrdinalIgnoreCase)
                          && p.Id != "orbiters.unitgit" && p.Id != "orbiters.xraygizmos" && p.Id != candidate?.Id))
-                roots.Add(new Requirement(package.Id, package.Version, "Current " + package.Id));
+                Pin(package);
             if (candidate != null)
             {
-                roots.Add(new Requirement(candidate.Id, candidate.Version, "Release " + candidate.Id));
+                Pin(candidate);
                 feed = new Feed(available.Where(p => p.Id != candidate.Id).Append(candidate));
             }
             if (!feed.Versions("orbiters.toolkit").Any() && !roots.Any(r => r.Id == "orbiters.toolkit"))
@@ -52,7 +61,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
             {
                 var blocker = plan.Blocker;
                 throw new InvalidOperationException($"Cannot publish. The selected feed has no compatible {blocker.Id} for " +
-                    string.Join(", ", blocker.RequiredBy) + ". " + blocker.Reason);
+                    string.Join(", ", blocker.RequiredBy) + ".");
             }
         }
     }

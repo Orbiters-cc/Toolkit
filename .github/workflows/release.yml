@@ -119,6 +119,11 @@ jobs:
         working-directory: "${{ env.packagePath }}"
         run: python3 ci/validate-package-archive.py "${{ github.workspace }}/${{ env.zipFile }}"
 
+      - name: Check packaged dependencies against the production installer catalog
+        run: |
+          unzip -p "${{ env.zipFile }}" package.json > "$RUNNER_TEMP/candidate.json"
+          dotnet run --project ci/ReleaseCheck~ -- production "$RUNNER_TEMP/candidate.json"
+
       - name: Create Tag
         id: tag_version
         uses: rickstaa/action-create-tag@88dbf7ff6fe2405f8e8f6c6fdfd78829bc631f83

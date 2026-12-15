@@ -47,6 +47,12 @@ namespace Orbiters.Toolkit.Editor.Tests
             StringAssert.Contains(toolkit, missing.Message);
             StringAssert.Contains("0.5.22", missing.Message);
             Assert.IsFalse(VpmDependencyPlan.ResolveForApproval(needs, catalog).CanApply);
+            var dependent = new VpmCandidate { Id = "orbiters.myavatar", Version = "0.11.6",
+                Dependencies = { [toolkit] = ">=0.5.22 <0.6.0" } };
+            var packageFailure = Assert.Throws<System.InvalidOperationException>(() =>
+                VpmReleaseCheck.Validate(catalog.available, System.Array.Empty<VpmDependencyPlan.Requirement>(), dependent));
+            StringAssert.Contains(toolkit, packageFailure.Message);
+            StringAssert.Contains("0.5.22", packageFailure.Message);
             var proposed = new VpmCandidate { Id = toolkit, Version = "0.6.0" };
             Assert.Throws<System.InvalidOperationException>(() => VpmReleaseCheck.Validate(catalog.available, needs, proposed));
             catalog.Add(toolkit, "0.5.22");
