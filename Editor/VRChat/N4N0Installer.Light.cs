@@ -73,7 +73,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 place.Sources.Add(new VRCConstraintSource(hop, 1));
                 // The screen faces -Z. Equally weighted ends keep the light centred at every width.
                 foreach (var end in new[] { HandScreenInstaller.Frame, HandScreenInstaller.Far })
-                    place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * .22f, Vector3.zero));
+                    place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * VideoOffset, Vector3.zero));
                 place.IsActive = true; place.Locked = true;
                 AddVideoSpill(go.transform);
             }
@@ -85,8 +85,61 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private const string Spill = LightObject + "/Video spill";
         private static readonly string[] SpillChannels = { "_Red", "_Green", "_Blue" };
 
-        // One small closed mesh for the receiver-independent part of the light. The screen
-        // is 22 cm behind the lamp, outside the 20 cm half-depth, so the marks stay intact.
+        // The player faces -Z. Keep both the real light and the contact colour in front
+        // of the picture. The manual lamp still uses the entire avatar-scaled range.
+        private const float VideoOffset = .52f, VideoRange = .49f;
+
+        // A single mesh and material. Nested shells let the depth buffer attenuate
+        // the colour with distance even in worlds without a camera depth texture.
+        private static Mesh SpillMesh(string path)
+        {
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (mesh != null) return mesh;
+            const int layers = 8, slices = 16, rings = 8;
+            var vertices = new List<Vector3>();
+            var shells = new List<Vector4>();
+            var triangles = new List<int>();
+            for (int layer = 0; layer < layers; layer++)
+            {
+                float t = layer / (layers - 1f);
+                var radius = new Vector3(.38f + .55f * t, .29f + .49f * t, .12f + .44f * t);
+                // Stagger the near edges to avoid a single bright line across the floor.
+                float center = VideoOffset - (.02f + .12f * (1 - t)) - radius.z;
+                int start = vertices.Count;
+                void Add(Vector3 normal)
+                {
+                    vertices.Add(Vector3.forward * center + Vector3.Scale(normal, radius));
+                    shells.Add(new Vector4(1 / radius.x, 1 / radius.y, 1 / radius.z, center));
+                }
+                Add(Vector3.forward);
+                for (int ring = 1; ring < rings; ring++)
+                {
+                    float angle = Mathf.PI * ring / rings;
+                    for (int slice = 0; slice < slices; slice++)
+                    {
+                        float azimuth = 2 * Mathf.PI * slice / slices;
+                        Add(new Vector3(Mathf.Cos(azimuth) * Mathf.Sin(angle), Mathf.Sin(azimuth) * Mathf.Sin(angle), Mathf.Cos(angle)));
+                    }
+                }
+                int end = vertices.Count;
+                Add(Vector3.back);
+                for (int slice = 0; slice < slices; slice++)
+                {
+                    int a = start + 1 + slice, b = start + 1 + (slice + 1) % slices;
+                    triangles.AddRange(new[] { start, a, b });
+                    for (int ring = 1; ring < rings - 1; ring++, a += slices, b += slices)
+                        triangles.AddRange(new[] { a, a + slices, b, b, a + slices, b + slices });
+                    triangles.AddRange(new[] { a, end, b });
+                }
+            }
+            mesh = new Mesh { name = "Video spill" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, shells);
+            mesh.SetTriangles(triangles, 0);
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
         private static void AddVideoSpill(Transform lamp)
         {
             const string path = OptionsFolder + "Video spill";
@@ -100,7 +153,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 AssetDatabase.CreateAsset(material, path + ".mat");
             }
             var spill = Child(lamp, "Video spill");
-            spill.gameObject.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            spill.gameObject.AddComponent<MeshFilter>().sharedMesh = SpillMesh(path + ".asset");
             var renderer = spill.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -116,20 +169,26 @@ namespace Orbiters.Toolkit.Editor.VRChat
             float size = Mathf.Abs(light.transform.lossyScale.x);
             light.range = LightRange * size;
             // Bind scales the companion to the avatar's eyes. The player and its
-            // constraint offsets stay in metres. Sphere.fbx has unit radius.
+            // constraint offsets stay in metres.
             var spill = light.transform.Find("Video spill");
             if (spill == null) return;
             Undo.RecordObject(spill, "Fit N4N0");
-            spill.localScale = new Vector3(.45f, .31f, .20f) / Mathf.Max(size, 1e-4f);
+            spill.localScale = Vector3.one / Mathf.Max(size, 1e-4f);
         }
 
         /// <summary>Fits a placed N4N0's light to how large Bind made it.</summary>
-        private static void FitLight(Transform n4n0)
+        internal static void FitLight(Transform n4n0)
         {
             var light = n4n0.Find(LightObject)?.GetComponent<UnityEngine.Light>();
             if (light == null) return;
             Undo.RecordObject(light, "Fit N4N0");
+            float previous = light.range;
             FitLight(light);
+            if (previous != light.range && HasPlayer(n4n0))
+            {
+                var options = OptionsOf(n4n0);
+                ApplyOptions(n4n0, options.textSync, options.walkBoost, options.replace, options.thumbnailBytes, true, refit: true);
+            }
         }
 
         /// <summary>
@@ -137,7 +196,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// per colour, its brightness a blend of a dim and a bright clip; each state sets everything the layer animates (the
         /// light's object, colour and intensity), off included, so any Write Defaults leave nothing behind.
         /// </summary>
-        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool player)
+        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool player, float manualRange)
         {
             var machine = Layer(controller, "Light");
             var off = new AnimationClip { name = "Light off" };
@@ -152,12 +211,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var tree = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = LightLevel, useAutomaticThresholds = false };
                 var dim = LightClip(name + " dim", color, LightDim);
                 var bright = LightClip(name + " bright", color, LightBright);
-                if (player) { PlaceLamp(dim, false); PlaceLamp(bright, false); }
+                if (player)
+                {
+                    // A shared controller can mix Write Defaults on and off. Explicitly
+                    // set both ranges so a paused video cannot shorten the manual lamp.
+                    PlaceLamp(dim, false, manualRange);
+                    PlaceLamp(bright, false, manualRange);
+                }
                 tree.AddChildQuietly(dim, 0);
                 tree.AddChildQuietly(bright, 1);
                 var state = HeldPropRig.State(controller, machine, name, tree);
-                // Restore the actual bound range, including the scale of this avatar.
-                if (player) state.writeDefaultValues = true;
                 Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Equals, i));
                 // A colour past the last is the first.
                 if (i == 0) Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Greater, LightColors.Count - 1));
@@ -254,8 +317,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Transition(here, nearby, ("IsLocal", AnimatorConditionMode.IfNot, 0));
 
             var channels = new List<ChildMotion>();
-            var constant = LightClip("Player light", Color.black, .65f);
-            PlaceLamp(constant, true);
+            var constant = LightClip("Player light", Color.black, .24f);
+            PlaceLamp(constant, true, VideoRange);
             channels.Add(new ChildMotion { directBlendParameter = One, motion = constant, timeScale = 1 });
             for (int i = 0; i < 3; i++)
             {
@@ -275,14 +338,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 (Smoothed(1), AnimatorConditionMode.Less, .003f), (Smoothed(2), AnimatorConditionMode.Less, .003f));
         }
 
-        private static void PlaceLamp(AnimationClip clip, bool player)
+        private static void PlaceLamp(AnimationClip clip, bool player, float range)
         {
             for (int i = 0; i < 3; i++)
                 Curve(clip, LightObject, typeof(VRCParentConstraint), "Sources.source" + i + ".Weight",
                     player ? (i == 0 ? 0 : .5f) : (i == 0 ? 1 : 0));
             Curve(clip, Spill, typeof(MeshRenderer), "m_Enabled", player ? 1 : 0);
             foreach (var channel in SpillChannels) Curve(clip, Spill, typeof(MeshRenderer), "material." + channel, 0);
-            if (player) Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", 1.65f);
+            Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", range);
         }
 
         // The light on, in a colour at an intensity (N4N0's patterns take the colour in the Colour layer).

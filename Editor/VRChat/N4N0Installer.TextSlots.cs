@@ -34,8 +34,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // object of their own: their curves follow paths below N4N0).
         // A new menu or parameters get a new folder: N4N0s switched earlier keep the files they use. (Menu 28: screen version
         // 18's synced bits; an avatar switched since gets the new layout at its next switch or install. Menu 29: the hand
-        // player and its toggle under More. Menu 30: holder and video lighting. Menu 31: short-range spill.)
-        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 31/";
+        // player and its toggle under More. Menu 30: holder and video lighting. Menu 31: short-range spill.
+        // Menu 32: front-only lamp and graduated video spill.)
+        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 32/";
 
         [InitializeOnLoadMethod]
         private static void RegisterN4N0Options() => AttachmentHooks.RegisterOptions(root => FindAll(root).SelectMany(n4n0 =>
@@ -197,7 +198,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// keeps): the options would come back off after each upload otherwise.
         /// </para>
         /// </summary>
-        public static void SetOptions(Transform n4n0, int textSync, bool walkBoost, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes, bool light = false)
+        public static void SetOptions(Transform n4n0, int textSync, bool walkBoost, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes, bool light = false) =>
+            ApplyOptions(n4n0, textSync, walkBoost, replace, thumbnailBytes, light, refit: false);
+
+        private static void ApplyOptions(Transform n4n0, int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool refit)
         {
             if (!TextSyncCounts.Contains(textSync)) throw new ArgumentOutOfRangeException(nameof(textSync), "N4N0 has 4, 8 or 16 text sync values.");
             if (!OfferedThumbnailBytes.Contains(thumbnailBytes)) throw new ArgumentOutOfRangeException(nameof(thumbnailBytes), "N4N0's thumbnails are 72 or 128 bytes.");
@@ -206,12 +210,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The controllers made here drive the screen of version 7 (its pointers, place and handle): an older N4N0 comes
             // whole from My Avatar's gallery instead.
             if (!HasScreen(n4n0) || ScreenRenderer(n4n0) == null || !HasPointing(n4n0) || !HasPlacement(n4n0) || !HasCard(n4n0)) throw new InvalidOperationException(OlderScreen);
-            if (OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && ScreenDraws(n4n0, thumbnailBytes) && HasLight(n4n0) == light)
+            if (!refit && OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && ScreenDraws(n4n0, thumbnailBytes) && HasLight(n4n0) == light)
                 return;
             if (found.menuIndex < 0) throw new InvalidOperationException("This N4N0's menu was changed: add it again.");
             SetScreenThumbnails(n4n0, thumbnailBytes);
             SetLightObject(n4n0, light);
-            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, HasPlayer(n4n0));
+            float range = light ? n4n0.Find(LightObject).GetComponent<UnityEngine.Light>().range : LightRange;
+            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, HasPlayer(n4n0), range);
             component = VrcFury.OwnComponent(component);
             var serialized = new SerializedObject(component);
             VrcFury.Reference(serialized.FindProperty("content.controllers").GetArrayElementAtIndex(found.controllerIndex).FindPropertyRelative("controller"), controller);
@@ -301,11 +306,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
         }
 
         private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
-            int thumbnailBytes, bool light, bool player)
+            int thumbnailBytes, bool light, bool player, float range)
         {
             string folder = OptionsFolder + "Text slots " + textSync + (walkBoost ? " + walk boost" : "") + (replace ? " + screen in VR" : "") +
                             (thumbnailBytes != DefaultThumbnailBytes ? " + " + thumbnailBytes + " B thumbnails" : "") + (light ? " + light" : "") +
                             (player ? "" : " + no hand player");
+            // The fitted lamp range is part of the manual clips when a player shares the light.
+            if (light && player && range != LightRange)
+                folder += " " + range.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " m";
             var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
             var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
             var menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset");
@@ -314,7 +322,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
             System.IO.Directory.CreateDirectory(folder); AssetDatabase.ImportAsset(folder);
             var root = new GameObject("N4N0 options");
-            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player); }
+            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player, range); }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
             ForgetUndo(folder);

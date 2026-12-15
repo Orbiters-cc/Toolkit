@@ -83,7 +83,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <param name="thumbnailBytes">The bytes of each thumbnail the screen keeps, 72 or 128 (<see cref="ScreenThumbnailBytes"/>'s default).</param>
         /// <param name="light">Adds the light's parameters, layer and submenu (<see cref="LightController"/>).</param>
         internal static void BuildController(GameObject root, string folder, int textSync, bool walkBoost = false, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes,
-            bool light = false, bool player = true)
+            bool light = false, bool player = true, float manualRange = LightRange)
         {
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/N4N0.controller");
             controller.AddParameter(new AnimatorControllerParameter { name = Visible, type = AnimatorControllerParameterType.Bool, defaultBool = true });
@@ -171,7 +171,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 radial.subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = WalkBoost } };
                 controls.Add(radial);
             }
-            if (light) LightController(controller, folder, parameters, controls, player);
+            if (light) LightController(controller, folder, parameters, controls, player, manualRange);
             CaptureController(controller, parameters, controls);
             // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
             if (player) PlayerController(controller, parameters, controls, textSync, light);

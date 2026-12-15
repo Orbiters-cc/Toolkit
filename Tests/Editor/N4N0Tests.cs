@@ -1534,7 +1534,11 @@ public class N4N0Tests
         Assert.AreEqual((LightType.Point, LightShadows.None), (light.type, light.shadows));
         Assert.IsFalse(light.gameObject.activeSelf, "Off until asked");
 
-        string shared = N4N0Installer.OptionsFolder + "Text slots 8 + light";
+        Assert.AreEqual(6.25f, light.range, .001f);
+        placed.transform.Find(N4N0Installer.Head).localScale = Vector3.one * .75f;
+        N4N0Installer.FitLight(placed.transform);
+        Assert.AreEqual(3.75f, light.range, .001f);
+        string shared = N4N0Installer.OptionsFolder + "Text slots 8 + light 3.75 m";
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(shared + "/Parameters.asset");
         var own = parameters.parameters.Where(p => p.name.StartsWith("N4N0/Light/", StringComparison.Ordinal))
             .Select(p => (p.name, p.valueType, p.networkSynced, p.saved, p.defaultValue)).ToList();
@@ -1562,7 +1566,7 @@ public class N4N0Tests
         // Played: pink at full brightness, then off; N4N0's patterns glow pink while lit, white again after.
         var root = Object.Instantiate(placed);
         SceneManager.MoveGameObjectToScene(root, scene);
-        root.transform.Find(N4N0Installer.LightObject).GetComponent<Light>().range = 3.75f;
+        Assert.AreEqual(3.75f, root.transform.Find(N4N0Installer.LightObject).GetComponent<Light>().range, .001f);
         graph = PlayableGraph.Create("N4N0 light test");
         playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(shared + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
@@ -1609,10 +1613,29 @@ public class N4N0Tests
         var spill = played.GetComponentInChildren<MeshRenderer>(true);
         Assert.IsNotNull(spill);
         Assert.IsTrue(spill.enabled);
-        var sphere = spill.GetComponent<MeshFilter>().sharedMesh;
-        Assert.IsNotNull(sphere);
-        Assert.AreEqual(.20f, sphere.bounds.extents.z * spill.transform.lossyScale.z, .001f,
-            "The glow must stop short of the screen 22 cm behind the lamp");
+        var volume = spill.GetComponent<MeshFilter>().sharedMesh;
+        Assert.IsNotNull(volume);
+        var source = played.GetComponent<VRCParentConstraint>().Sources;
+        var depth = -source[1].ParentPositionOffset.z;
+        Assert.AreEqual(depth, -source[2].ParentPositionOffset.z, .001f);
+        Assert.GreaterOrEqual(depth - played.range, .019f, "a point light must not shine behind the screen");
+        var scaleZ = spill.transform.lossyScale.z;
+        Assert.AreEqual(.02f, depth - volume.bounds.max.z * scaleZ, .001f, "leave the screen itself unlit");
+        Assert.That(depth - volume.bounds.min.z * scaleZ, Is.InRange(1f, 1.2f));
+        Assert.AreEqual(1, volume.subMeshCount);
+        Assert.AreEqual(1, spill.sharedMaterials.Length);
+        Assert.Less(volume.triangles.Length / 3, 2000);
+        var shells = new List<Vector4>();
+        volume.GetUVs(0, shells);
+        Assert.AreEqual(volume.vertexCount, shells.Count);
+        Assert.Greater(shells.Distinct().Count(), 1);
+        var vertices = volume.vertices;
+        for (int i = 0; i < shells.Count; i++)
+        {
+            var inv = shells[i];
+            var normalized = Vector3.Scale(vertices[i] - Vector3.forward * inv.w, inv);
+            Assert.AreEqual(1, normalized.magnitude, .001f, "each vertex is on its analytic shell");
+        }
         Assert.AreEqual("Orbiters/N4N0 Video Spill", spill.sharedMaterial.shader.name);
         Assert.IsFalse(ShaderUtil.ShaderHasError(spill.sharedMaterial.shader));
         var spillColour = new MaterialPropertyBlock();
@@ -1629,6 +1652,17 @@ public class N4N0Tests
         Assert.AreEqual(3.75f, played.range, .01f, "restore the avatar-scaled range");
         Assert.AreEqual(N4N0Installer.LightBright, played.intensity, .01f);
         playable.SetBool(N4N0Installer.Light, false);
+        Tick(45);
+        Assert.IsTrue(spill.enabled);
+        playable.SetBool(N4N0Installer.PlayerOpen, false);
+        Tick(20);
+        Assert.IsFalse(played.gameObject.activeSelf);
+        playable.SetBool(N4N0Installer.Light, true);
+        Tick(20);
+        Assert.AreEqual(3.75f, played.range, .01f, "closing the movie before lighting the lamp must restore its range");
+        Assert.IsFalse(spill.enabled);
+        playable.SetBool(N4N0Installer.Light, false);
+        playable.SetBool(N4N0Installer.PlayerOpen, true);
         playable.SetBool("IsLocal", false);
         // A remote tag alone is black. Colour in the header leaves size and tag intact.
         void Header(int red, int green, int blue)

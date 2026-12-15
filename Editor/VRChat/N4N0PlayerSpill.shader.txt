@@ -1,6 +1,6 @@
 // A soft contact light for nearby opaque surfaces, including avatar shaders
-// that omit ForwardAdd. The two depth tests bound it to the same ellipsoid
-// without asking the world for a depth texture or reserving stencil bits.
+// that omit ForwardAdd. The two depth tests bound it to the same shells
+// even when the world supplies no depth texture.
 Shader "Orbiters/N4N0 Video Spill"
 {
     Properties
@@ -15,15 +15,20 @@ Shader "Orbiters/N4N0 Video Spill"
         ZWrite Off
         ZTest Greater
         ColorMask RGB
-        Blend One One
+        Blend OneMinusDstColor One
         CGINCLUDE
         #include "UnityCG.cginc"
+        UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
         float _Red, _Green, _Blue;
-        struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+        struct appdata { float4 vertex : POSITION; float4 shell : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct v2f
         {
             float4 pos : SV_POSITION;
-            float3 local : TEXCOORD0;
+            float3 ray : TEXCOORD0;
+            float3 eye : TEXCOORD1;
+            float4 screen : TEXCOORD2;
+            float3 viewRay : TEXCOORD3;
+            float3 colour : TEXCOORD4;
             UNITY_VERTEX_OUTPUT_STEREO
         };
         v2f vert(appdata v)
@@ -32,17 +37,57 @@ Shader "Orbiters/N4N0 Video Spill"
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
             o.pos = UnityObjectToClipPos(v.vertex);
-            o.local = v.vertex.xyz;
+            float3 eye = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz;
+            o.eye = (eye - float3(0, 0, v.shell.w)) * v.shell.xyz;
+            o.screen = ComputeScreenPos(o.pos);
+            o.viewRay = v.vertex.xyz - eye;
+            o.ray = o.viewRay * v.shell.xyz;
+            // The desktop's daylight floor is five percent of the picture.
+            float3 rgb = saturate(float3(_Red, _Green, _Blue));
+            float night = smoothstep(.055, .18, max(rgb.r, max(rgb.g, rgb.b)));
+            o.colour = rgb * (.029 * night);
             return o;
         }
-        half4 frag(v2f i) : SV_Target
+        float3 lightAt(v2f i)
         {
             UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
             // Both intersections on one eye ray must return the same value.
-            float3 eye = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz;
-            float3 d = cross(eye, normalize(i.local - eye));
+            float3 d = cross(i.eye, normalize(i.ray));
             float fade = saturate(1 - dot(d, d));
-            return half4(saturate(float3(_Red, _Green, _Blue)) * (.034 * fade * fade), 0);
+            float weight = fade * fade;
+            // Where camera depth is available, feather the shell crossings and
+            // recover a surface normal. Depth-less worlds retain both Z tests.
+            float raw = SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.screen));
+            float fraction = LinearEyeDepth(raw) / i.screen.w;
+            float3 p = i.eye + i.ray * fraction;
+            float3 fromEye = i.viewRay * fraction;
+            float3 normal = cross(ddx(fromEye), ddy(fromEye));
+            if (raw > 0 && raw < 1 && unity_OrthoParams.w == 0)
+            {
+                float3 eye = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz;
+                float3 toLight = float3(0, 0, .52) - (eye + fromEye);
+                // Depth textures can omit the avatar. Don't sample a distant
+                // wall as if it were the receiver in front of the screen.
+                if (dot(toLight, toLight) < 1.6)
+                {
+                    normal *= rsqrt(max(dot(normal, normal), 1e-20));
+                    if (dot(normal, fromEye) > 0) normal = -normal;
+                    float cosine = dot(normal, toLight) * rsqrt(max(dot(toLight, toLight), .025));
+                    // A broad source wraps around curved surfaces. A small
+                    // diffuse component softens depth changes between pixels.
+                    float wrap = .38 + .64 * saturate(cosine + .07);
+                    weight = lerp(weight, smoothstep(0, .58, 1 - dot(p, p)) * wrap, .81);
+                }
+            }
+            return i.colour * weight;
+        }
+        half4 addLight(v2f i) : SV_Target { return half4(lightAt(i), 0); }
+        half4 undoLight(v2f i) : SV_Target
+        {
+            // Invert D' = D + s*(1-D). This also preserves white foregrounds
+            // that would clip with plain addition followed by subtraction.
+            float3 s = lightAt(i);
+            return half4(s / (1 - s), 0);
         }
         ENDCG
 
@@ -51,8 +96,9 @@ Shader "Orbiters/N4N0 Video Spill"
         {
             Cull Front
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
-            #pragma fragment frag
+            #pragma fragment addLight
             #pragma multi_compile_instancing
             ENDCG
         }
@@ -62,8 +108,9 @@ Shader "Orbiters/N4N0 Video Spill"
             Cull Back
             BlendOp RevSub
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
-            #pragma fragment frag
+            #pragma fragment undoLight
             #pragma multi_compile_instancing
             ENDCG
         }
