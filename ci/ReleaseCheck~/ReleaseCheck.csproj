@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="$([System.String]::Copy('$(NETCoreSdkVersion)').StartsWith('6.'))">net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Editor/Vpm/VpmDependencyPlan.cs" />
+    <Compile Include="../../Editor/Vpm/VpmReleaseCheck.cs" />
+    <PackageReference Include="SemanticVersioning" Version="2.0.2" />
+  </ItemGroup>
+</Project>

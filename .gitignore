@@ -32,3 +32,5 @@ Desktop.ini
 # Release workflow outputs.
 packageFiles
 *.zip
+!ci/ReleaseCheck~/ReleaseCheck.csproj
+ci/ReleaseCheck~/bin/
