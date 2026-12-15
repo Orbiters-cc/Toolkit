@@ -117,6 +117,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 tree.AddChildQuietly(dim, 0);
                 tree.AddChildQuietly(bright, 1);
                 var state = HeldPropRig.State(controller, machine, name, tree);
+                // Restore the actual bound range, including the scale of this avatar.
+                if (player) state.writeDefaultValues = true;
                 Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Equals, i));
                 // A colour past the last is the first.
                 if (i == 0) Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Greater, LightColors.Count - 1));
@@ -238,7 +240,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             for (int i = 0; i < 3; i++)
                 Curve(clip, LightObject, typeof(VRCParentConstraint), "Sources.source" + i + ".Weight",
                     player ? (i == 0 ? 0 : .5f) : (i == 0 ? 1 : 0));
-            Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", player ? 1.65f : LightRange);
+            if (player) Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", 1.65f);
         }
 
         // The light on, in a colour at an intensity (N4N0's patterns take the colour in the Colour layer).

@@ -1560,6 +1560,7 @@ public class N4N0Tests
         // Played: pink at full brightness, then off; N4N0's patterns glow pink while lit, white again after.
         var root = Object.Instantiate(placed);
         SceneManager.MoveGameObjectToScene(root, scene);
+        root.transform.Find(N4N0Installer.LightObject).GetComponent<Light>().range = 3.75f;
         graph = PlayableGraph.Create("N4N0 light test");
         playable = AnimatorControllerPlayable.Create(graph, AssetDatabase.LoadAssetAtPath<AnimatorController>(shared + "/N4N0.controller"));
         AnimationPlayableOutput.Create(graph, "N4N0", root.AddComponent<Animator>()).SetSourcePlayable(playable);
@@ -1608,6 +1609,7 @@ public class N4N0Tests
         playable.SetBool(N4N0Installer.Light, true);
         Tick(20);
         Assert.AreEqual(1, follow.Sources[0].Weight, .01f, "the lamp takes precedence");
+        Assert.AreEqual(3.75f, played.range, .01f, "restore the avatar-scaled range");
         Assert.AreEqual(N4N0Installer.LightBright, played.intensity, .01f);
         playable.SetBool(N4N0Installer.Light, false);
         playable.SetBool("IsLocal", false);

@@ -456,8 +456,12 @@ public class N4N0HandPlayerTests
                 foreach (var driver in active.behaviours.OfType<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>())
                     if (!driver.localOnly || playable.GetBool("IsLocal"))
                         foreach (var set in driver.parameters)
-                            if (set.name == N4N0Installer.PlayerHolder) playable.SetInteger(set.name, (int)set.value);
-                            else playable.SetBool(set.name, set.value > .5f);
+                            switch (controller.parameters.First(p => p.name == set.name).type)
+                            {
+                                case AnimatorControllerParameterType.Int: playable.SetInteger(set.name, (int)set.value); break;
+                                case AnimatorControllerParameterType.Float: playable.SetFloat(set.name, set.value); break;
+                                default: playable.SetBool(set.name, set.value > .5f); break;
+                            }
             }
         }
     }
