@@ -173,6 +173,10 @@ public class N4N0Tests
         Assert.AreEqual(2048, Mathf.Max(atlas.width, atlas.height), "Imported at most 2048 on its longest side");
         Assert.AreEqual(2, atlas.height / atlas.width, "16 × 16 tiles twice as tall as wide");
         Assert.Greater(atlas.mipmapCount, 1);
+        // VRChat checks the processed avatar, including texture arrays from the selectable parts.
+        foreach (var path in AssetDatabase.FindAssets("t:Texture", new[] { madeIn }).Select(AssetDatabase.GUIDToAssetPath))
+            if (AssetImporter.GetAtPath(path) is TextureImporter importer && importer.mipmapEnabled)
+                Assert.IsTrue(importer.streamingMipmaps, path + " needs streaming mipmaps for the avatar build");
     }
 
     [TestCase(4)]

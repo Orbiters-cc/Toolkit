@@ -345,7 +345,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var importer = (TextureImporter)AssetImporter.GetAtPath(path);
             importer.textureType = TextureImporterType.Default; importer.sRGBTexture = false;
             importer.alphaSource = TextureImporterAlphaSource.FromInput; importer.alphaIsTransparency = true;
-            importer.mipmapEnabled = true; importer.maxTextureSize = 2048; importer.npotScale = TextureImporterNPOTScale.None;
+            importer.mipmapEnabled = true; importer.streamingMipmaps = true; importer.maxTextureSize = 2048; importer.npotScale = TextureImporterNPOTScale.None;
             importer.wrapMode = TextureWrapMode.Clamp; importer.filterMode = FilterMode.Trilinear; importer.anisoLevel = 4;
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.SaveAndReimport();

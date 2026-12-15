@@ -399,7 +399,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             settings.flipbookColumns = 1;
             importer.SetTextureSettings(settings);
             importer.sRGBTexture = true; importer.alphaSource = TextureImporterAlphaSource.FromInput; importer.alphaIsTransparency = true;
-            importer.mipmapEnabled = true; importer.maxTextureSize = 8192; importer.npotScale = TextureImporterNPOTScale.None;
+            importer.mipmapEnabled = true; importer.streamingMipmaps = true; importer.maxTextureSize = 8192; importer.npotScale = TextureImporterNPOTScale.None;
             importer.wrapMode = TextureWrapMode.Clamp; importer.filterMode = FilterMode.Trilinear; importer.anisoLevel = 2;
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.SaveAndReimport();
