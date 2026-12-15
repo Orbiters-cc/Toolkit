@@ -1629,6 +1629,16 @@ public class N4N0Tests
         volume.GetUVs(0, shells);
         Assert.AreEqual(volume.vertexCount, shells.Count);
         Assert.Greater(shells.Distinct().Count(), 1);
+        // Both pass pairs must have geometry, and the vertex selector must
+        // discard whole triangles. A mixed triangle would stretch to eye centre.
+        Assert.IsTrue(shells.Any(s => s.x < 0) && shells.Any(s => s.x > 0));
+        var indices = volume.triangles;
+        for (int i = 0; i < indices.Length; i += 3)
+        {
+            var a = shells[indices[i]];
+            Assert.AreEqual(a, shells[indices[i + 1]]);
+            Assert.AreEqual(a, shells[indices[i + 2]]);
+        }
         var vertices = volume.vertices;
         for (int i = 0; i < shells.Count; i++)
         {

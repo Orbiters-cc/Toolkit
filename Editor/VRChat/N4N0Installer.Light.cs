@@ -102,14 +102,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
             for (int layer = 0; layer < layers; layer++)
             {
                 float t = layer / (layers - 1f);
-                var radius = new Vector3(.38f + .55f * t, .29f + .49f * t, .12f + .44f * t);
+                var radius = new Vector3(.38f + .55f * t, .45f + .39f * t, .12f + .44f * t);
                 // Stagger the near edges to avoid a single bright line across the floor.
-                float center = VideoOffset - (.02f + .12f * (1 - t)) - radius.z;
+                float center = VideoOffset - (.02f + .06f * (1 - t)) - radius.z;
                 int start = vertices.Count;
                 void Add(Vector3 normal)
                 {
                     vertices.Add(Vector3.forward * center + Vector3.Scale(normal, radius));
-                    shells.Add(new Vector4(1 / radius.x, 1 / radius.y, 1 / radius.z, center));
+                    // Alternate the diffuse and exposure passes. The sign is a flag,
+                    // so no extra vertex stream or material slot is needed.
+                    shells.Add(new Vector4((layer % 2 == 0 ? 1f : -1f) / radius.x, 1 / radius.y, 1 / radius.z, center));
                 }
                 Add(Vector3.forward);
                 for (int ring = 1; ring < rings; ring++)
@@ -142,7 +144,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static void AddVideoSpill(Transform lamp)
         {
-            const string path = OptionsFolder + "Video spill";
+            const string path = OptionsFolder + "Video surface light";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path + ".mat");
             if (material == null)
             {

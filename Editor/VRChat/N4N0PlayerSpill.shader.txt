@@ -31,12 +31,15 @@ Shader "Orbiters/N4N0 Video Spill"
             float3 colour : TEXCOORD4;
             UNITY_VERTEX_OUTPUT_STEREO
         };
-        v2f vert(appdata v)
+        v2f surfaceVertex(appdata v, bool exposure)
         {
             v2f o;
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-            o.pos = UnityObjectToClipPos(v.vertex);
+            // Each shell is rasterised once per side, in just one pass pair.
+            // Opposite signs of the first inverse radius select different pairs.
+            o.pos = ((v.shell.x > 0) == exposure) ? UnityObjectToClipPos(v.vertex) : float4(0,0,0,1);
+            v.shell.x = abs(v.shell.x);
             float3 eye = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz;
             o.eye = (eye - float3(0, 0, v.shell.w)) * v.shell.xyz;
             o.screen = ComputeScreenPos(o.pos);
@@ -45,16 +48,21 @@ Shader "Orbiters/N4N0 Video Spill"
             // The desktop's daylight floor is five percent of the picture.
             float3 rgb = saturate(float3(_Red, _Green, _Blue));
             float night = smoothstep(.055, .18, max(rgb.r, max(rgb.g, rgb.b)));
-            o.colour = rgb * (.029 * night);
+            // A little diffuse light keeps dark materials legible. The larger
+            // contribution multiplies the receiving surface's own colour,
+            // preserving texture and the avatar's existing shadows.
+            o.colour = rgb * (night * (exposure ? .62 : .0085));
             return o;
         }
+        v2f vert(appdata v) { return surfaceVertex(v, false); }
+        v2f expose(appdata v) { return surfaceVertex(v, true); }
         float3 lightAt(v2f i)
         {
             UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
             // Both intersections on one eye ray must return the same value.
             float3 d = cross(i.eye, normalize(i.ray));
             float fade = saturate(1 - dot(d, d));
-            float weight = fade * fade;
+            float weight = fade * (.75 + .25 * fade);
             // Where camera depth is available, feather the shell crossings and
             // recover a surface normal. Depth-less worlds retain both Z tests.
             float raw = SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.screen));
@@ -75,7 +83,7 @@ Shader "Orbiters/N4N0 Video Spill"
                     float cosine = dot(normal, toLight) * rsqrt(max(dot(toLight, toLight), .025));
                     // A broad source wraps around curved surfaces. A small
                     // diffuse component softens depth changes between pixels.
-                    float wrap = .38 + .64 * saturate(cosine + .07);
+                    float wrap = .24 + .76 * saturate(cosine + .10);
                     weight = lerp(weight, smoothstep(0, .58, 1 - dot(p, p)) * wrap, .81);
                 }
             }
@@ -88,6 +96,11 @@ Shader "Orbiters/N4N0 Video Spill"
             // that would clip with plain addition followed by subtraction.
             float3 s = lightAt(i);
             return half4(s / (1 - s), 0);
+        }
+        half4 cancelExposure(v2f i) : SV_Target
+        {
+            float3 s = lightAt(i);
+            return half4(s / (1 + s), 0);
         }
         ENDCG
 
@@ -111,6 +124,30 @@ Shader "Orbiters/N4N0 Video Spill"
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment undoLight
+            #pragma multi_compile_instancing
+            ENDCG
+        }
+        // Divide before multiplying. Even a white foreground outside the
+        // volume round-trips without clipping on an LDR render target.
+        Pass
+        {
+            Cull Back
+            Blend Zero OneMinusSrcColor
+            CGPROGRAM
+            #pragma target 3.0
+            #pragma vertex expose
+            #pragma fragment cancelExposure
+            #pragma multi_compile_instancing
+            ENDCG
+        }
+        Pass
+        {
+            Cull Front
+            Blend DstColor One
+            CGPROGRAM
+            #pragma target 3.0
+            #pragma vertex expose
+            #pragma fragment addLight
             #pragma multi_compile_instancing
             ENDCG
         }
