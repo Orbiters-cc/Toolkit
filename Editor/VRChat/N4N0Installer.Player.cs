@@ -101,7 +101,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 AssetDatabase.CreateAsset(material, folder + "/" + name + ".mat");
                 return material;
             }
-            HandScreenInstaller.BuildRig(root, folder, PlayerRig, Face("Hand player picture", true), Face("Hand player back", false));
+            HandScreenInstaller.BuildRig(root, folder, PlayerRig, Face("Hand player picture", true), Face("Hand player back", false), PlayerWidths.Max());
             root.Find(HandScreenInstaller.Frame).gameObject.SetActive(false);
             foreach (var grab in root.GetComponentsInChildren<VRCPhysBone>(true)) grab.enabled = false;
         }

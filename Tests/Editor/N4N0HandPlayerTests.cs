@@ -209,6 +209,39 @@ public class N4N0HandPlayerTests
     // The size code sets the home's handles apart (the first is the default), and a new size brings the open player back home
     // on every client.
     [Test]
+    public void PlayerBoundsTravelWithTheDroppedFrameAndCoverEverySize()
+    {
+        if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
+        var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        var screen = instance.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>();
+        var frame = screen.transform.parent;
+        Assert.AreSame(frame, screen.rootBone);
+        Assert.Less(screen.localBounds.size.magnitude, 2f, "the old eight-metre cube hurts avatar rank");
+        var baked = new Mesh();
+        try
+        {
+            foreach (float width in N4N0Installer.PlayerWidths)
+            {
+                instance.transform.position = new Vector3(15, 0, -30);
+                frame.SetPositionAndRotation(new Vector3(0, 1, 2), Quaternion.Euler(14, 53, -9));
+                frame.Find("Far").localPosition = Vector3.right * width;
+                foreach (var corner in screen.bones) corner.localPosition = Vector3.right * width;
+                screen.BakeMesh(baked);
+                Assert.AreEqual(12, baked.vertexCount);
+                var world = screen.bounds;
+                Assert.IsFalse(world.Contains(instance.transform.position));
+                foreach (var vertex in baked.vertices)
+                {
+                    Assert.IsTrue(screen.localBounds.Contains(vertex), $"width {width}, local vertex {vertex}");
+                    Assert.IsTrue(world.Contains(screen.transform.TransformPoint(vertex)), $"width {width}, world vertex {vertex}");
+                }
+            }
+        }
+        finally { Object.DestroyImmediate(baked); }
+    }
+
+    [Test]
     public void ASizeCodeOpensItAtThatWidth()
     {
         var root = Play(8);

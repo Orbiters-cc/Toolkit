@@ -123,7 +123,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// The rig under <paramref name="root"/>: its home before the eyes, the head and palms it follows, the two handles and
         /// the screen spanning them, drawn with <paramref name="picture"/> (its face), the rig's shell and <paramref name="back"/>.
         /// </summary>
-        internal static void BuildRig(Transform root, string folder, Rig rig, Material picture, Material back)
+        internal static void BuildRig(Transform root, string folder, Rig rig, Material picture, Material back, float? maxWidth = null)
         {
             var home = HeldPropRig.Home(root, DefaultSpawn);
             var leftHome = HeldPropRig.Child(home, "Left home"); leftHome.localPosition = Vector3.left * DefaultWidth / 2;
@@ -192,7 +192,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
             screen.sharedMesh = ScreenMesh(folder, rig.Assets, screen.transform, corners);
             screen.bones = corners; screen.rootBone = frame; screen.quality = SkinQuality.Bone1;
             screen.sharedMaterials = new[] { picture, shell, back };
-            screen.localBounds = new Bounds(Vector3.zero, Vector3.one * 8);
+            // The skinned mesh follows the left handle's Frame, even while frozen in the world.
+            // Fixed sizes grow along +X from that handle. Keep room for the bezel and for
+            // small constraint errors. Only the standalone two-hand screen stretches freely.
+            const float padding = Margin + .018f;
+            screen.localBounds = maxWidth is float width
+                ? new Bounds(Vector3.right * (width * .5f),
+                    new Vector3(width, width / Aspect, 0) + Vector3.one * (2 * padding))
+                : new Bounds(Vector3.zero, Vector3.one * 8);
             screen.shadowCastingMode = ShadowCastingMode.Off; screen.receiveShadows = false;
         }
 
