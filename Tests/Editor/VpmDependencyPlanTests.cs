@@ -33,6 +33,31 @@ namespace Orbiters.Toolkit.Editor.Tests
         private static VpmDependencyPlan Plan(Catalog catalog, params (string id, string range)[] requirements) =>
             VpmDependencyPlan.Resolve(requirements.Select(r => new VpmDependencyPlan.Requirement(r.id, r.range, "Hat")), catalog);
 
+        [Test]
+        public void GalleryAndPackageReleasesNeedOneRealVersionForAllFourTools()
+        {
+            const string toolkit = "orbiters.toolkit";
+            var catalog = new Catalog().Add(toolkit, "0.5.21")
+                .Add("orbiters.myavatar", "0.11.5", (toolkit, ">=0.5.12 <0.6.0"))
+                .Add("orbiters.mixer", "0.3.3", (toolkit, ">=0.5.0 <0.6.0"))
+                .Add("orbiters.mcb", "1.15.5", (toolkit, ">=0.5.13 <0.6.0"));
+            foreach (var package in catalog.available) catalog.installed[package.Id] = package.Version;
+            var needs = new[] { new VpmDependencyPlan.Requirement(toolkit, ">=0.5.22", "N4N0") };
+            var missing = Assert.Throws<System.InvalidOperationException>(() => VpmReleaseCheck.Validate(catalog.available, needs));
+            StringAssert.Contains(toolkit, missing.Message);
+            StringAssert.Contains("0.5.22", missing.Message);
+            Assert.IsFalse(VpmDependencyPlan.ResolveForApproval(needs, catalog).CanApply);
+            var proposed = new VpmCandidate { Id = toolkit, Version = "0.6.0" };
+            Assert.Throws<System.InvalidOperationException>(() => VpmReleaseCheck.Validate(catalog.available, needs, proposed));
+            catalog.Add(toolkit, "0.5.22");
+            VpmReleaseCheck.Validate(catalog.available, needs);
+            var change = VpmDependencyPlan.ResolveForApproval(needs, catalog).Changes.Single();
+            Assert.AreEqual(VpmStepAction.Upgrade, change.Action);
+            Assert.AreEqual("0.5.22", change.To);
+            catalog.available.Last().Dependencies["another.package"] = ">=1.0.0";
+            Assert.Throws<System.InvalidOperationException>(() => VpmReleaseCheck.Validate(catalog.available, needs));
+        }
+
         // ---- Plans the user approves: the VRChat SDK and the tools pinning it ----
 
         // The N4N0 sample avatar project (VRChat SDK 3.7.5, three tools pinning it below 3.8) and what its VPM
