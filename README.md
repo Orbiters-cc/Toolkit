@@ -1,5 +1,11 @@
 # Orbiters Toolkit
 
+## 0.5.22 — 2026-12-15
+
+- N4N0 now enables texture streaming on generated textures so avatars can pass the VRChat SDK's mipmap check.
+- Avatar tools can distinguish an update waiting for a decision from one that's still running.
+- Package and gallery publishers can check dependency requirements against the versions available in the target catalog before publishing.
+
 ## 0.5.21 — 2026-12-14
 
 - **N4N0's hand player stays with your hand**: carried in one hand it turns with your wrist instead of always facing
