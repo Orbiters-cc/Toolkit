@@ -67,7 +67,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
             light.renderMode = LightRenderMode.ForcePixel;
             light.color = LightColors[0].color;
             light.intensity = Mathf.Lerp(LightDim, LightBright, LightLevelDefault);
-            FitLight(light);
             if (HasPlayer(n4n0))
             {
                 var place = go.AddComponent<VRCParentConstraint>();
@@ -78,6 +77,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 place.IsActive = true; place.Locked = true;
                 AddVideoSpill(go.transform);
             }
+            FitLight(light);
             // The animator turns it on.
             go.SetActive(false);
         }
@@ -100,8 +100,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 AssetDatabase.CreateAsset(material, path + ".mat");
             }
             var spill = Child(lamp, "Video spill");
-            // Sphere.fbx has unit radius. Leave a 2 cm gap before the display.
-            spill.localScale = new Vector3(.45f, .31f, .20f);
             spill.gameObject.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             var renderer = spill.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -113,7 +111,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
         }
 
         // As far as N4N0 is large: the light's range never scales with its object.
-        private static void FitLight(UnityEngine.Light light) => light.range = LightRange * Mathf.Abs(light.transform.lossyScale.x);
+        private static void FitLight(UnityEngine.Light light)
+        {
+            float size = Mathf.Abs(light.transform.lossyScale.x);
+            light.range = LightRange * size;
+            // Bind scales the companion to the avatar's eyes. The player and its
+            // constraint offsets stay in metres. Sphere.fbx has unit radius.
+            var spill = light.transform.Find("Video spill");
+            if (spill == null) return;
+            Undo.RecordObject(spill, "Fit N4N0");
+            spill.localScale = new Vector3(.45f, .31f, .20f) / Mathf.Max(size, 1e-4f);
+        }
 
         /// <summary>Fits a placed N4N0's light to how large Bind made it.</summary>
         private static void FitLight(Transform n4n0)

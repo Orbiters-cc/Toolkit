@@ -1526,6 +1526,8 @@ public class N4N0Tests
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Made());
         var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
         Assert.IsFalse(N4N0Installer.HasLight(placed.transform));
+        // A tall avatar scales the companion's head but not the hand player.
+        placed.transform.Find(N4N0Installer.Head).localScale = Vector3.one * 1.25f;
         N4N0Installer.SetOptions(placed.transform, 8, false, false, 72, light: true);
         Assert.AreEqual((8, false, false, 72, true), N4N0Installer.OptionsOf(placed.transform));
         var light = placed.transform.Find(N4N0Installer.LightObject).GetComponent<Light>();
@@ -1609,7 +1611,7 @@ public class N4N0Tests
         Assert.IsTrue(spill.enabled);
         var sphere = spill.GetComponent<MeshFilter>().sharedMesh;
         Assert.IsNotNull(sphere);
-        Assert.AreEqual(.20f, sphere.bounds.extents.z * spill.transform.localScale.z, .001f,
+        Assert.AreEqual(.20f, sphere.bounds.extents.z * spill.transform.lossyScale.z, .001f,
             "The glow must stop short of the screen 22 cm behind the lamp");
         Assert.AreEqual("Orbiters/N4N0 Video Spill", spill.sharedMaterial.shader.name);
         Assert.IsFalse(ShaderUtil.ShaderHasError(spill.sharedMaterial.shader));
