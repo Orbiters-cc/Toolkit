@@ -34,6 +34,8 @@ Shader "Orbiters/N4N0 Hand Player"
         Tags { "RenderType" = "Opaque" "Queue" = "Geometry" "VRCFallback" = "Unlit" }
         Pass
         {
+            // Unity supplies the local probe coefficients to the base lighting pass.
+            Tags { "LightMode" = "ForwardBase" }
             // Drawn just in front of the shell it lies on, at every size.
             Offset -1, -1
             CGPROGRAM
