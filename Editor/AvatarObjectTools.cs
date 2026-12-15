@@ -36,6 +36,10 @@ namespace Orbiters.Toolkit.Editor
         public bool Running;
         /// <summary>The last try failed; <see cref="Status"/> says why, and starting again retries it.</summary>
         public bool Failed;
+        /// <summary>The update needs an answer. Start reopens its question without starting another job.</summary>
+        public bool Waiting;
+        /// <summary>Short reason for a stopped update. Status holds the full detail.</summary>
+        public string Reason;
         public string Status;
         /// <summary>Starts it as the tool's own Update button does, with its questions and progress (or tries again).</summary>
         public Action Start;
