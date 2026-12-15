@@ -171,10 +171,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 radial.subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = WalkBoost } };
                 controls.Add(radial);
             }
-            if (light) LightController(controller, folder, parameters, controls);
+            if (light) LightController(controller, folder, parameters, controls, player);
             CaptureController(controller, parameters, controls);
             // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
-            if (player) PlayerController(controller, parameters, controls, textSync);
+            if (player) PlayerController(controller, parameters, controls, textSync, light);
             else
             {
                 // Without the player it is the packed layout (screen version 18): Orbiters - N4N0 counts its bits and offers no player.

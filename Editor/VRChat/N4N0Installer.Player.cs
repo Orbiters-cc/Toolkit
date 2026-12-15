@@ -39,6 +39,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         internal const string PlayerScreen = PlayerRoot + "/" + HandScreenInstaller.Frame + "/Screen";
         // Animator-only: a new size brings it back home (every client), its block, the text's bytes, its words, which
         // blocks arrived since the last clear.
+        internal const string PlayerFlags = "N4N0/Player/Flags";
         internal const string PlayerRespawn = "N4N0/Player/Respawn", PlayerBlock = "N4N0/Player/Block";
         internal static string PlayerDigit(int i) => "N4N0/Player/Digit" + i;
         internal static string PlayerWord(int j) => "N4N0/Player/Word" + j;
@@ -148,10 +149,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// The player's layers and parameters: Hand screen's place and grip under the player's names, its size, its memory;
         /// and its toggle in N4N0's menu.
         /// </summary>
-        private static void PlayerController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, int textSync)
+        private static void PlayerController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, int textSync, bool light)
         {
             HandScreenInstaller.RigLayers(controller, PlayerRig);
-            PlayerMemoryLayers(controller, textSync);
+            PlayerMemoryLayers(controller, textSync, light);
             PlayerSizeLayer(controller);
             PlayerLocalLayer(controller);
             parameters.Add(Parameter(PlayerOpen));
@@ -204,8 +205,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 if (code == 0) machine.defaultState = state;
                 // Flags: my video (1), the code (2, 4), the QR sent (8).
                 float low = code << PlayerSizeShift;
-                Jump(machine, state, (PlayerWord(0), AnimatorConditionMode.Greater, low - .5f), (PlayerWord(0), AnimatorConditionMode.Less, low + 1.5f));
-                Jump(machine, state, (PlayerWord(0), AnimatorConditionMode.Greater, low + PlayerQrSent - .5f), (PlayerWord(0), AnimatorConditionMode.Less, low + PlayerQrSent + 1.5f));
+                Jump(machine, state, (PlayerFlags, AnimatorConditionMode.Greater, low - .5f), (PlayerFlags, AnimatorConditionMode.Less, low + 1.5f));
+                Jump(machine, state, (PlayerFlags, AnimatorConditionMode.Greater, low + PlayerQrSent - .5f), (PlayerFlags, AnimatorConditionMode.Less, low + PlayerQrSent + 1.5f));
             }
         }
 
@@ -215,7 +216,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// arrived, writing a block's words from the text's late values while it is pointed at, and setting the face's
         /// properties (<c>_P0</c>… and <c>_Arrived</c>, how many blocks arrived) from them.
         /// </summary>
-        private static void PlayerMemoryLayers(AnimatorController controller, int textSync)
+        private static void PlayerMemoryLayers(AnimatorController controller, int textSync, bool light)
         {
             var (clear, first, blocks) = PlayerPointers(textSync);
             int words = PlayerBytes(textSync) / 2;
@@ -248,6 +249,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Curve(clip, PlayerScreen, typeof(SkinnedMeshRenderer), "material._Arrived", value / blocks);
                 return clip;
             }
+            // The high byte of word zero now carries red. Keep the low flags separately for
+            // size transitions, so changing a colour can never send the screen home.
+            var header = new List<(int index, string name)> { (0, PlayerFlags) };
+            if (light) header.AddRange(new[] { (1, Remote(0)), (5, Remote(1)), (4, Remote(2)) });
+            foreach (var (_, name) in header) controller.AddParameter(name, AnimatorControllerParameterType.Float);
             var plus = Enumerable.Range(0, words).Select(j => WordClip(j, 1)).ToArray();
             var minus = Enumerable.Range(0, words).Select(j => WordClip(j, -1)).ToArray();
             var high = Enumerable.Range(0, words).Select(j => WordClip(j, 256)).ToArray();
@@ -260,6 +266,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var keeps = new List<ChildMotion>();
             for (int j = 0; j < words; j++) Add(keeps, plus[j], PlayerWord(j));
             for (int b = 0; b < blocks; b++) Add(keeps, came[b], PlayerArrived(b));
+            foreach (var (_, name) in header) Add(keeps, ParameterClip("Keep " + name, name, 1), name);
             keep.children = keeps.ToArray();
             Add(children, keep, One);
             var writes = Hidden(new BlendTree { name = "Player writes", blendType = BlendTreeType.Simple1D, blendParameter = PlayerBlock, useAutomaticThresholds = false });
@@ -276,6 +283,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     Add(parts, plus[j], PlayerDigit(2 * k));
                     Add(parts, high[j], PlayerDigit(2 * k + 1));
                 }
+                foreach (var (index, name) in header.Where(h => h.index / textSync == b - 1))
+                {
+                    Add(parts, ParameterClip("Forget " + name, name, -1), name);
+                    string digit = PlayerDigit(index % textSync);
+                    if (index == 4)
+                    {
+                        // Only the four high bits are blue. A tag alone (0..7) must be black.
+                        var blue = Hidden(new BlendTree { name = "Player blue", blendType = BlendTreeType.Simple1D, blendParameter = digit, useAutomaticThresholds = false });
+                        for (int level = 0; level < 16; level++)
+                        {
+                            var value = ParameterClip("Blue " + level, name, level / 15f);
+                            blue.AddChildQuietly(value, level * 8);
+                            blue.AddChildQuietly(value, level * 8 + 7);
+                        }
+                        Add(parts, blue, One);
+                    }
+                    else Add(parts, ParameterClip("Read " + name, name, index == 0 ? 1f : 1f / 127), digit);
+                }
                 // The block has arrived: whatever it held, 1 now.
                 Add(parts, gone[b - 1], PlayerArrived(b - 1));
                 Add(parts, came[b - 1], One);
@@ -286,6 +311,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var cleared = new List<ChildMotion>();
             for (int j = 0; j < words; j++) Add(cleared, minus[j], PlayerWord(j));
             for (int b = 0; b < blocks; b++) Add(cleared, gone[b], PlayerArrived(b));
+            foreach (var (_, name) in header) Add(cleared, ParameterClip("Clear " + name, name, -1), name);
             clearTree.children = cleared.ToArray();
             writes.AddChildQuietly(clearTree, ScreenLocalClear);
             Add(children, writes, One);

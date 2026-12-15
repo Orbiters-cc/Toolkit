@@ -1592,6 +1592,51 @@ public class N4N0Tests
         Assert.IsFalse(played.gameObject.activeSelf);
         Assert.IsTrue(Mathf.Abs(N4N0Colour().r - 1) < .01f && Mathf.Abs(N4N0Colour().g - 1) < .01f && Mathf.Abs(N4N0Colour().b - 1) < .01f, "White again: " + N4N0Colour());
 
+        // A playing video shares this light. Local colour comes directly from OSC.
+        Assert.AreEqual(1, root.GetComponentsInChildren<Light>(true).Length);
+        playable.SetBool("IsLocal", true);
+        playable.SetBool(N4N0Installer.PlayerOpen, true);
+        playable.SetFloat(N4N0Installer.PlayerRgb[0], .8f);
+        Tick(45);
+        Assert.IsTrue(played.gameObject.activeSelf);
+        Assert.AreEqual(.8f, played.color.r, .025f);
+        Assert.Less(played.color.g, .01f);
+        Assert.Less(played.range, 2);
+        var follow = played.GetComponent<VRCParentConstraint>();
+        Assert.AreEqual(.5f, follow.Sources[1].Weight, .01f);
+        Assert.AreEqual(.5f, follow.Sources[2].Weight, .01f);
+        playable.SetBool(N4N0Installer.Light, true);
+        Tick(20);
+        Assert.AreEqual(1, follow.Sources[0].Weight, .01f, "the lamp takes precedence");
+        Assert.AreEqual(N4N0Installer.LightBright, played.intensity, .01f);
+        playable.SetBool(N4N0Installer.Light, false);
+        playable.SetBool("IsLocal", false);
+        // A remote tag alone is black. Colour in the header leaves size and tag intact.
+        void Header(int red, int green, int blue)
+        {
+            playable.SetInteger(N4N0Installer.TextPointer, 0);
+            Tick(3);
+            int[] bytes = { 5, red, 42, 31, 7 | (blue << 3), green, 0, 0 };
+            for (int i = 0; i < bytes.Length; i++) playable.SetFloat(N4N0Installer.TextSync(i), bytes[i] / 127f);
+            Tick(3);
+            playable.SetInteger(N4N0Installer.TextPointer, N4N0Installer.PlayerPointers(8).first);
+            Tick(8);
+        }
+        Header(0, 0, 0);
+        Tick(230);
+        Assert.IsFalse(played.gameObject.activeSelf);
+        Header(0, 127, 9);
+        float early = played.color.g;
+        Tick(150);
+        Assert.IsTrue(played.gameObject.activeSelf);
+        Assert.Less(early, .65f, "a remote cut eases in");
+        Assert.AreEqual(1, played.color.g, .025f);
+        Assert.AreEqual(.6f, played.color.b, .025f);
+        Header(111, 63, 0);
+        Assert.AreEqual(5, playable.GetFloat(N4N0Installer.PlayerFlags), .01f);
+        playable.SetBool(N4N0Installer.PlayerOpen, false);
+        Tick(3);
+        Assert.IsFalse(played.gameObject.activeSelf);
         N4N0Installer.SetOptions(placed.transform, 8, false, false, 72, light: false);
         Assert.IsFalse(N4N0Installer.HasLight(placed.transform));
         Assert.AreEqual((8, false, false, 72, false), N4N0Installer.OptionsOf(placed.transform));

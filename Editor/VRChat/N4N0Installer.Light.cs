@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using VRC.Dynamics;
 using VRC.SDK3.Avatars.ScriptableObjects;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using static Orbiters.Toolkit.Editor.VRChat.HeldPropRig;
@@ -67,6 +68,15 @@ namespace Orbiters.Toolkit.Editor.VRChat
             light.color = LightColors[0].color;
             light.intensity = Mathf.Lerp(LightDim, LightBright, LightLevelDefault);
             FitLight(light);
+            if (HasPlayer(n4n0))
+            {
+                var place = go.AddComponent<VRCParentConstraint>();
+                place.Sources.Add(new VRCConstraintSource(hop, 1));
+                // The screen faces -Z. Equally weighted ends keep the light centred at every width.
+                foreach (var end in new[] { HandScreenInstaller.Frame, HandScreenInstaller.Far })
+                    place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * .22f, Vector3.zero));
+                place.IsActive = true; place.Locked = true;
+            }
             // The animator turns it on.
             go.SetActive(false);
         }
@@ -88,20 +98,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// per colour, its brightness a blend of a dim and a bright clip; each state sets everything the layer animates (the
         /// light's object, colour and intensity), off included, so any Write Defaults leave nothing behind.
         /// </summary>
-        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls)
+        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool player)
         {
             var machine = Layer(controller, "Light");
             var off = new AnimationClip { name = "Light off" };
             Curve(off, LightObject, typeof(GameObject), "m_IsActive", 0);
             var dark = HeldPropRig.State(controller, machine, "Off", off);
             machine.defaultState = dark;
-            Enter(machine, dark, (Light, AnimatorConditionMode.IfNot, 0));
+            if (player) PlayerLamp(controller, machine, dark, parameters);
+            else Enter(machine, dark, (Light, AnimatorConditionMode.IfNot, 0));
             for (int i = 0; i < LightColors.Count; i++)
             {
                 var (name, color) = LightColors[i];
                 var tree = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = LightLevel, useAutomaticThresholds = false };
-                tree.AddChildQuietly(LightClip(name + " dim", color, LightDim), 0);
-                tree.AddChildQuietly(LightClip(name + " bright", color, LightBright), 1);
+                var dim = LightClip(name + " dim", color, LightDim);
+                var bright = LightClip(name + " bright", color, LightBright);
+                if (player) { PlaceLamp(dim, false); PlaceLamp(bright, false); }
+                tree.AddChildQuietly(dim, 0);
+                tree.AddChildQuietly(bright, 1);
                 var state = HeldPropRig.State(controller, machine, name, tree);
                 Enter(machine, state, (Light, AnimatorConditionMode.If, 0), (LightColor, AnimatorConditionMode.Equals, i));
                 // A colour past the last is the first.
@@ -154,6 +168,77 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var light = Control("Light", VRCExpressionsMenu.Control.ControlType.SubMenu, "");
             light.subMenu = menu;
             controls.Add(light);
+        }
+
+        // The optional lamp does both jobs. Its own switch wins, including Stay there.
+        internal static readonly string[] PlayerRgb = { "N4N0/Player/Red", "N4N0/Player/Green", "N4N0/Player/Blue" };
+        private static string Remote(int i) => PlayerRgb[i] + "Remote";
+        private static string Smoothed(int i) => PlayerRgb[i] + "Smooth";
+
+        private static void PlayerLamp(AnimatorController controller, AnimatorStateMachine machine, AnimatorState dark,
+            List<VRCExpressionParameters.Parameter> parameters)
+        {
+            // Wearer reads local OSC. The remote observer receives the colour in the player
+            // memory and eases toward it every animator update, even between sync packets.
+            var filter = Layer(controller, "Player light colour");
+            for (int i = 0; i < 3; i++)
+            {
+                parameters.Add(Parameter(PlayerRgb[i], synced: false, type: VRCExpressionParameters.ValueType.Float));
+                controller.AddParameter(PlayerRgb[i], AnimatorControllerParameterType.Float);
+                controller.AddParameter(Smoothed(i), AnimatorControllerParameterType.Float);
+            }
+            AnimatorState Smooth(bool local)
+            {
+                var parts = new List<ChildMotion>();
+                void Add(int i, string weight, float value) => parts.Add(new ChildMotion
+                {
+                    directBlendParameter = weight, timeScale = 1,
+                    motion = ParameterClip("Player glow " + weight, Smoothed(i), value)
+                });
+                float step = local ? .12f : .03f;
+                for (int i = 0; i < 3; i++)
+                {
+                    Add(i, Smoothed(i), 1 - step);
+                    Add(i, local ? PlayerRgb[i] : Remote(i), step);
+                }
+                var tree = new BlendTree { name = "Player glow", blendType = BlendTreeType.Direct, children = parts.ToArray() };
+                var state = HeldPropRig.State(controller, filter, local ? "Here" : "Nearby", tree);
+                state.writeDefaultValues = true;
+                return state;
+            }
+            var here = Smooth(true);
+            var nearby = Smooth(false);
+            filter.defaultState = nearby;
+            Transition(nearby, here, ("IsLocal", AnimatorConditionMode.If, 0));
+            Transition(here, nearby, ("IsLocal", AnimatorConditionMode.IfNot, 0));
+
+            var channels = new List<ChildMotion>();
+            var constant = LightClip("Player light", Color.black, .65f);
+            PlaceLamp(constant, true);
+            channels.Add(new ChildMotion { directBlendParameter = One, motion = constant, timeScale = 1 });
+            for (int i = 0; i < 3; i++)
+            {
+                var clip = new AnimationClip { name = "Player " + "rgb"[i] };
+                Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Color." + "rgb"[i], 1);
+                channels.Add(new ChildMotion { directBlendParameter = Smoothed(i), timeScale = 1, motion = clip });
+            }
+            var glow = HeldPropRig.State(controller, machine, "Video", new BlendTree
+                { name = "Video", blendType = BlendTreeType.Direct, children = channels.ToArray() });
+            glow.writeDefaultValues = true;
+            for (int i = 0; i < 3; i++)
+                Jump(machine, glow, (Light, AnimatorConditionMode.IfNot, 0), (PlayerOpen, AnimatorConditionMode.If, 0),
+                    (Smoothed(i), AnimatorConditionMode.Greater, .005f));
+            Jump(machine, dark, (Light, AnimatorConditionMode.IfNot, 0), (PlayerOpen, AnimatorConditionMode.IfNot, 0));
+            Jump(machine, dark, (Light, AnimatorConditionMode.IfNot, 0), (Smoothed(0), AnimatorConditionMode.Less, .003f),
+                (Smoothed(1), AnimatorConditionMode.Less, .003f), (Smoothed(2), AnimatorConditionMode.Less, .003f));
+        }
+
+        private static void PlaceLamp(AnimationClip clip, bool player)
+        {
+            for (int i = 0; i < 3; i++)
+                Curve(clip, LightObject, typeof(VRCParentConstraint), "Sources.source" + i + ".Weight",
+                    player ? (i == 0 ? 0 : .5f) : (i == 0 ? 1 : 0));
+            Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Range", player ? 1.65f : LightRange);
         }
 
         // The light on, in a colour at an intensity (N4N0's patterns take the colour in the Colour layer).

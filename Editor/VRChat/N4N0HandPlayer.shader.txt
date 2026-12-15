@@ -106,12 +106,20 @@ Shader "Orbiters/N4N0 Hand Player"
 
             // The card (in card units: u across, v down from the top, 1 v = the height, the width _Aspect heights).
             // noWorldVideo: the tag says there is no world video, and the QR tile shows N4N0's mark.
+            // The display remains emissive and the fiducials keep their calibrated contrast.
+            // Only the surround and the reverse pick up the local probe's colour.
+            float3 Surround()
+            {
+                float3 ambient = max(0, ShadeSH9(float4(0, 0, 0, 1)));
+                return clamp(.4 + .95 * sqrt(ambient), .4, 1.15);
+            }
+
             fixed3 Card(float2 uv, bool noWorldVideo)
             {
                 float2 c = float2(uv.x, 1 - uv.y);
                 float3 colour = Light;
                 float2 edge = min(c, 1 - c) * float2(_Aspect, 1);
-                colour = lerp(colour, Trim, 1 - smoothstep(.012 - fwidth(edge.x), .012 + fwidth(edge.x), min(edge.x, edge.y)));
+                colour = lerp(colour, Trim * Surround(), 1 - smoothstep(.012 - fwidth(edge.x), .012 + fwidth(edge.x), min(edge.x, edge.y)));
 
                 // The marks: a light disc in a dark moat, the four corners and a fifth off every line between them.
                 static const float2 marks[5] = { float2(.048, .085), float2(.952, .085), float2(.952, .915), float2(.048, .915), float2(.518, .310) };
@@ -180,7 +188,7 @@ Shader "Orbiters/N4N0 Hand Player"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                if (_Video < .5) return fixed4(Idle(i.uv), 1);
+                if (_Video < .5) return fixed4(Idle(i.uv) * Surround(), 1);
                 // Flags: 1 my video (the card), 2 and 4 the size, 8 the QR is sent.
                 if (Byte(0) & 1) return fixed4(Card(i.uv, false), 1);
                 return fixed4(WorldVideo(i.uv), 1);
