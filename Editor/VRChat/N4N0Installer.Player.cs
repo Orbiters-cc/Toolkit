@@ -89,7 +89,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var root = Child(shown, "Hand player");
             var shader = CopyShader(PlayerShaderTemplate, folder + "/N4N0 hand player.shader");
             var fallback = PlayerTexture(folder, PlayerFallbackTemplate, "N4N0 hand player fallback.png", 1024);
-            var mark = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/N4N0 icon.png") ?? MenuIcon(folder);
             Material Face(string name, bool front)
             {
                 var material = new Material(shader) { name = name };
@@ -97,7 +96,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 material.SetColor("_Accent", HandScreenInstaller.Accent);
                 material.SetFloat("_Video", front ? 1 : 0);
                 material.SetTexture("_MainTex", fallback);
-                material.SetTexture("_Mark", mark);
                 AssetDatabase.CreateAsset(material, folder + "/" + name + ".mat");
                 return material;
             }

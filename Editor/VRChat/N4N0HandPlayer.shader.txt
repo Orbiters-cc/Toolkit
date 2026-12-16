@@ -14,7 +14,6 @@ Shader "Orbiters/N4N0 Hand Player"
     Properties
     {
         _MainTex ("Fallback picture", 2D) = "black" {}
-        _Mark ("N4N0's mark", 2D) = "white" {}
         _Aspect ("Screen aspect (width / height)", Float) = 1.7777778
         _Accent ("Idle accent", Color) = (0.1, 0.85, 1, 1)
         [ToggleUI] _Video ("The face (off: the back)", Float) = 1
@@ -47,7 +46,6 @@ Shader "Orbiters/N4N0 Hand Player"
 
             float _Aspect, _Video, _Arrived, _Local;
             fixed4 _Accent;
-            sampler2D _Mark;
             float _P0, _P1, _P2, _P3, _P4, _P5, _P6, _P7, _P8, _P9, _P10, _P11, _P12, _P13, _P14, _P15, _P16, _P17, _P18, _P19,
                   _P20, _P21, _P22, _P23, _P24, _P25, _P26, _P27, _P28, _P29, _P30, _P31, _P32, _P33, _P34, _P35, _P36, _P37,
                   _P38, _P39, _P40, _P41, _P42, _P43, _P44, _P45, _P46, _P47;
@@ -164,12 +162,22 @@ Shader "Orbiters/N4N0 Hand Player"
                     }
                     else
                     {
-                        float2 at = (qr - .5) / .8 + .5;
-                        if (all(at >= 0) && all(at <= 1))
-                        {
-                            fixed4 mark = tex2D(_Mark, float2(at.x, 1 - at.y));
-                            colour = lerp(colour, mark.rgb, mark.a);
-                        }
+                        // Flat N4N0 in the 940 x 822 artwork coordinates. The two Ns share a path.
+                        float2 p = (qr - .5) * (940 / .66) + float2(470, 411);
+                        float x = p.x, y = p.y;
+                        float n = y >= 455.5 ? y - 455 : y;
+                        bool letter = x >= .5 && x <= 407 && n >= .5 && n <= 366.5 &&
+                            ((x <= 82.5 || n <= 104.5 || x >= 161.5 + (n - 104.5) * (176.5 / 262)) &&
+                             x <= 192 + (n - .5) * (215 / 305.5) ||
+                             x >= 302.5 + (n - .5) * (104.5 / 161));
+                        bool four = y >= .5 && y <= 366.5 && x >= max(513.0, 615.5 - (y - .5) * (102.5 / 137.5))
+                            && (x <= 832 || (x <= 939.5 && y >= 245.5 && y <= 326.5))
+                            && (x >= 751.5 || y <= 326.5)
+                            && !(y >= 82.5 && y <= 245.5 && x <= 751.5 && x >= max(597.0, 657.5 - (y - 82.5) * (60.5 / 79)));
+                        bool zero = x >= 513 && x <= 939.5 && y >= 455.5 && y <= 821.5 &&
+                            !(x >= 597 && x <= 857 && y >= 528.231 && y <= 742.669 &&
+                              (y <= 635.45 - (x - 597) * (66.396 / 260) || y >= 717.331 - (x - 597) * (61.469 / 260)));
+                        if (letter || four || zero) colour = Dark;
                     }
                 }
                 return colour;

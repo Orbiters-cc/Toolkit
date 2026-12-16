@@ -95,13 +95,16 @@ public class N4N0HandPlayerTests
         Assert.IsFalse(ShaderUtil.ShaderHasError(face.shader), "the shader compiles");
         Assert.AreEqual((1f, 0f), (face.GetFloat("_Video"), back.GetFloat("_Video")));
         // VRChat refuses an avatar with mipmapped textures that do not stream their mips.
-        foreach (var texture in new[] { face.GetTexture("_MainTex"), face.GetTexture("_Mark") })
+        foreach (var texture in face.GetTexturePropertyNames().Select(face.GetTexture).Where(t => t != null && AssetDatabase.Contains(t)))
         {
             var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture));
             Assert.IsTrue(!importer.mipmapEnabled || importer.streamingMipmaps, texture.name + " streams its mips");
         }
         Assert.IsNotNull(face.GetTexture("_MainTex"), "a fallback card for hidden shaders");
-        Assert.IsNotNull(face.GetTexture("_Mark"), "N4N0's mark until the QR arrives");
+        Assert.IsFalse(face.HasProperty("_Mark"), "the card draws the flat mark without the menu icon");
+        var shaderText = System.IO.File.ReadAllText(AssetDatabase.GetAssetPath(face.shader));
+        StringAssert.Contains("if (letter || four || zero) colour = Dark;", shaderText);
+        StringAssert.Contains("if ((flags & 8) && _Arrived > .98)", shaderText);
         Assert.AreEqual("Unlit", face.GetTag("VRCFallback", false));
         Assert.IsFalse(AssetDatabase.GetDependencies(AssetDatabase.GetAssetPath(prefab), true).Any(p => p.StartsWith("Packages/orbiters.", StringComparison.Ordinal)),
             "its shader and pictures are in N4N0's folder");
