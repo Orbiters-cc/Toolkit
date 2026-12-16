@@ -85,9 +85,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private const string Spill = LightObject + "/Video spill";
         private static readonly string[] SpillChannels = { "_Red", "_Green", "_Blue" };
 
-        // The player faces -Z. Keep both the real light and the contact colour in front
-        // of the picture. The manual lamp still uses the entire avatar-scaled range.
-        private const float VideoOffset = .52f, VideoRange = .49f;
+        // The player faces -Z. Keep the contact mesh in front. The shadowless point
+        // light reaches the floor from chest height and can also illuminate behind
+        // the player. The movie's RGB already carries the user's brightness setting.
+        private const float VideoOffset = .52f, VideoRange = 3.2f, VideoIntensity = 1.6f;
 
         // A single mesh and material. Nested shells let the depth buffer attenuate
         // the colour with distance even in worlds without a camera depth texture.
@@ -319,7 +320,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Transition(here, nearby, ("IsLocal", AnimatorConditionMode.IfNot, 0));
 
             var channels = new List<ChildMotion>();
-            var constant = LightClip("Player light", Color.black, .24f);
+            var constant = LightClip("Player light", Color.black, VideoIntensity);
             PlaceLamp(constant, true, VideoRange);
             channels.Add(new ChildMotion { directBlendParameter = One, motion = constant, timeScale = 1 });
             for (int i = 0; i < 3; i++)

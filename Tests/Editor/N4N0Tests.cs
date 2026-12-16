@@ -1608,7 +1608,9 @@ public class N4N0Tests
         Assert.IsTrue(played.gameObject.activeSelf);
         Assert.AreEqual(.8f, played.color.r, .025f);
         Assert.Less(played.color.g, .01f);
-        Assert.Less(played.range, 2);
+        Assert.AreEqual(3.2f, played.range, .01f);
+        Assert.AreEqual(1.6f, played.intensity, .01f);
+        Assert.AreEqual(LightShadows.None, played.shadows);
         // A dark receiver without a ForwardAdd pass must also see the movie's colour.
         var spill = played.GetComponentInChildren<MeshRenderer>(true);
         Assert.IsNotNull(spill);
@@ -1618,7 +1620,7 @@ public class N4N0Tests
         var source = played.GetComponent<VRCParentConstraint>().Sources;
         var depth = -source[1].ParentPositionOffset.z;
         Assert.AreEqual(depth, -source[2].ParentPositionOffset.z, .001f);
-        Assert.GreaterOrEqual(depth - played.range, .019f, "a point light must not shine behind the screen");
+        Assert.AreEqual(.52f, depth, .001f, "centre the pool of light in front of the picture");
         var scaleZ = spill.transform.lossyScale.z;
         Assert.AreEqual(.02f, depth - volume.bounds.max.z * scaleZ, .001f, "leave the screen itself unlit");
         Assert.That(depth - volume.bounds.min.z * scaleZ, Is.InRange(1f, 1.2f));
