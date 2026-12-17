@@ -1620,7 +1620,7 @@ public class N4N0Tests
         var source = played.GetComponent<VRCParentConstraint>().Sources;
         var depth = -source[1].ParentPositionOffset.z;
         Assert.AreEqual(depth, -source[2].ParentPositionOffset.z, .001f);
-        Assert.AreEqual(.28f, depth, .001f, "centre the pool of light in front of the picture");
+        Assert.AreEqual(.06f, depth, .001f, "centre the pool of light in front of the picture");
         var scaleZ = spill.transform.lossyScale.z;
         Assert.AreEqual(.02f, depth - volume.bounds.max.z * scaleZ, .001f, "leave the screen itself unlit");
         Assert.That(depth - volume.bounds.min.z * scaleZ, Is.InRange(1f, 1.2f));

@@ -90,7 +90,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // lamp's room reach on dark floors and walls. The video colour is gamma-encoded
         // for Unity's linear pipeline so 100% strength lights dark rooms cleanly and
         // 200% stays twice as strong without clipping.
-        private const float VideoOffset = .28f, VideoRange = 5.5f, VideoIntensity = 4.0f;
+        private const float VideoOffset = .06f, VideoRange = 5.5f, VideoIntensity = 4.0f;
 
         // A single mesh and material. Nested shells let the depth buffer attenuate
         // the colour with distance even in worlds without a camera depth texture.
