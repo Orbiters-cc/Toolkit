@@ -85,10 +85,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private const string Spill = LightObject + "/Video spill";
         private static readonly string[] SpillChannels = { "_Red", "_Green", "_Blue" };
 
-        // The player faces -Z. Keep the contact mesh in front. The shadowless point
-        // light reaches the floor from chest height and can also illuminate behind
-        // the player. The movie's RGB already carries the user's brightness setting.
-        private const float VideoOffset = .52f, VideoRange = 3.2f, VideoIntensity = 1.6f;
+        // The player faces -Z. Place the light just in front of the picture so it
+        // illuminates the viewer from the screen's direction and matches the manual
+        // lamp's room reach on dark floors and walls. The video colour is gamma-encoded
+        // for Unity's linear pipeline so 100% strength lights dark rooms cleanly and
+        // 200% stays twice as strong without clipping.
+        private const float VideoOffset = .28f, VideoRange = 5.5f, VideoIntensity = 4.0f;
 
         // A single mesh and material. Nested shells let the depth buffer attenuate
         // the colour with distance even in worlds without a camera depth texture.
@@ -320,15 +322,37 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Transition(here, nearby, ("IsLocal", AnimatorConditionMode.IfNot, 0));
 
             var channels = new List<ChildMotion>();
-            var constant = LightClip("Player light", Color.black, VideoIntensity);
+            var constant = new AnimationClip { name = "Player light" };
+            Curve(constant, LightObject, typeof(GameObject), "m_IsActive", 1);
+            Curve(constant, LightObject, typeof(UnityEngine.Light), "m_Color.a", 1);
+            Curve(constant, LightObject, typeof(UnityEngine.Light), "m_Intensity", VideoIntensity);
             PlaceLamp(constant, true, VideoRange);
             channels.Add(new ChildMotion { directBlendParameter = One, motion = constant, timeScale = 1 });
+            // Unity converts animated Light.color from sRGB to linear (c^2.2), which crushes
+            // mid-level 100% video RGB in dim rooms. Pre-encode each channel to sRGB so physical
+            // light output stays proportional to the smoothed RGB and preserves hue.
+            float[] stops = { 0f, .05f, .15f, .35f, .65f, 1f };
             for (int i = 0; i < 3; i++)
             {
-                var clip = new AnimationClip { name = "Player " + "rgb"[i] };
-                Curve(clip, LightObject, typeof(UnityEngine.Light), "m_Color." + "rgb"[i], 1);
-                Curve(clip, Spill, typeof(MeshRenderer), "material." + SpillChannels[i], 1);
-                channels.Add(new ChildMotion { directBlendParameter = Smoothed(i), timeScale = 1, motion = clip });
+                char ch = "rgb"[i];
+                var colourTree = new BlendTree
+                {
+                    name = "Player colour " + ch,
+                    blendType = BlendTreeType.Simple1D,
+                    blendParameter = Smoothed(i),
+                    useAutomaticThresholds = false,
+                };
+                foreach (float t in stops)
+                {
+                    var stopClip = new AnimationClip { name = $"Player {ch} {Mathf.RoundToInt(t * 100)}" };
+                    Curve(stopClip, LightObject, typeof(UnityEngine.Light), "m_Color." + ch, Mathf.LinearToGammaSpace(t));
+                    colourTree.AddChildQuietly(stopClip, t);
+                }
+                channels.Add(new ChildMotion { directBlendParameter = One, timeScale = 1, motion = colourTree });
+
+                var spillClip = new AnimationClip { name = "Player spill " + ch };
+                Curve(spillClip, Spill, typeof(MeshRenderer), "material." + SpillChannels[i], 1);
+                channels.Add(new ChildMotion { directBlendParameter = Smoothed(i), timeScale = 1, motion = spillClip });
             }
             var glow = HeldPropRig.State(controller, machine, "Video", new BlendTree
                 { name = "Video", blendType = BlendTreeType.Direct, children = channels.ToArray() });

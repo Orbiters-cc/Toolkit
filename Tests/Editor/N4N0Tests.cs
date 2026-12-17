@@ -1606,10 +1606,10 @@ public class N4N0Tests
         playable.SetFloat(N4N0Installer.PlayerRgb[0], .8f);
         Tick(45);
         Assert.IsTrue(played.gameObject.activeSelf);
-        Assert.AreEqual(.8f, played.color.r, .025f);
+        Assert.AreEqual(.8f, played.color.linear.r, .03f);
         Assert.Less(played.color.g, .01f);
-        Assert.AreEqual(3.2f, played.range, .01f);
-        Assert.AreEqual(1.6f, played.intensity, .01f);
+        Assert.AreEqual(5.5f, played.range, .01f);
+        Assert.AreEqual(4.0f, played.intensity, .01f);
         Assert.AreEqual(LightShadows.None, played.shadows);
         // A dark receiver without a ForwardAdd pass must also see the movie's colour.
         var spill = played.GetComponentInChildren<MeshRenderer>(true);
@@ -1620,7 +1620,7 @@ public class N4N0Tests
         var source = played.GetComponent<VRCParentConstraint>().Sources;
         var depth = -source[1].ParentPositionOffset.z;
         Assert.AreEqual(depth, -source[2].ParentPositionOffset.z, .001f);
-        Assert.AreEqual(.52f, depth, .001f, "centre the pool of light in front of the picture");
+        Assert.AreEqual(.28f, depth, .001f, "centre the pool of light in front of the picture");
         var scaleZ = spill.transform.lossyScale.z;
         Assert.AreEqual(.02f, depth - volume.bounds.max.z * scaleZ, .001f, "leave the screen itself unlit");
         Assert.That(depth - volume.bounds.min.z * scaleZ, Is.InRange(1f, 1.2f));
@@ -1652,7 +1652,7 @@ public class N4N0Tests
         Assert.IsFalse(ShaderUtil.ShaderHasError(spill.sharedMaterial.shader));
         var spillColour = new MaterialPropertyBlock();
         spill.GetPropertyBlock(spillColour);
-        Assert.AreEqual(played.color.r, spillColour.GetFloat("_Red"), .01f);
+        Assert.AreEqual(played.color.linear.r, spillColour.GetFloat("_Red"), .03f);
         Assert.AreEqual(0, spillColour.GetFloat("_Blue"), .01f);
         var follow = played.GetComponent<VRCParentConstraint>();
         Assert.AreEqual(.5f, follow.Sources[1].Weight, .01f);
@@ -1691,12 +1691,12 @@ public class N4N0Tests
         Tick(230);
         Assert.IsFalse(played.gameObject.activeSelf);
         Header(0, 127, 9);
-        float early = played.color.g;
+        float early = played.color.linear.g;
         Tick(150);
         Assert.IsTrue(played.gameObject.activeSelf);
         Assert.Less(early, .65f, "a remote cut eases in");
-        Assert.AreEqual(1, played.color.g, .025f);
-        Assert.AreEqual(.6f, played.color.b, .025f);
+        Assert.AreEqual(1, played.color.linear.g, .03f);
+        Assert.AreEqual(.6f, played.color.linear.b, .03f);
         Header(111, 63, 0);
         Assert.AreEqual(5, playable.GetFloat(N4N0Installer.PlayerFlags), .01f);
         playable.SetBool(N4N0Installer.PlayerOpen, false);

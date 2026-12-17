@@ -73,7 +73,7 @@ Shader "Orbiters/N4N0 Video Spill"
             if (raw > 0 && raw < 1 && unity_OrthoParams.w == 0)
             {
                 float3 eye = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz;
-                float3 toLight = float3(0, 0, .52) - (eye + fromEye);
+                float3 toLight = float3(0, 0, .28) - (eye + fromEye);
                 // Depth textures can omit the avatar. Don't sample a distant
                 // wall as if it were the receiver in front of the screen.
                 if (dot(toLight, toLight) < 1.6)

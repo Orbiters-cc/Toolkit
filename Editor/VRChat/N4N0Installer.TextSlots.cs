@@ -35,8 +35,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // A new menu or parameters get a new folder: N4N0s switched earlier keep the files they use. (Menu 28: screen version
         // 18's synced bits; an avatar switched since gets the new layout at its next switch or install. Menu 29: the hand
         // player and its toggle under More. Menu 30: holder and video lighting. Menu 31: short-range spill.
-        // Menu 32: front-only lamp and graduated video spill. Menu 33: the video light reaches the floor.)
-        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 33/";
+        // Menu 32: front-only lamp and graduated video spill. Menu 33: the video light reaches the floor.
+        // Menu 34: the video light matches the manual lamp's room reach and brightness.)
+        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 34/";
 
         [InitializeOnLoadMethod]
         private static void RegisterN4N0Options() => AttachmentHooks.RegisterOptions(root => FindAll(root).SelectMany(n4n0 =>
