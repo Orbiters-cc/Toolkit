@@ -85,21 +85,61 @@ namespace Orbiters.Toolkit.Editor.VRChat.Optimization
             string path = AssetDatabase.GetAssetPath(texture);
             if (string.IsNullOrEmpty(path) || !(AssetImporter.GetAtPath(path) is TextureImporter importer)) return null;
             // A package's files may live in the package cache: the full path finds them wherever they are.
-            var file = new FileInfo(Path.GetFullPath(path));
-            if (!file.Exists) return null;
-            if (!Hashes.TryGetValue(path, out var known) || known.Length != file.Length || known.Written != file.LastWriteTimeUtc.Ticks)
+            string fullPath;
+            try { fullPath = Path.GetFullPath(path); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
-                using (var md5 = MD5.Create())
-                using (var stream = file.OpenRead())
-                    known = (file.Length, file.LastWriteTimeUtc.Ticks, Convert.ToBase64String(md5.ComputeHash(stream)));
-                Hashes[path] = known;
+                return null;
             }
+            if (!TryHashFile(fullPath, path, out string hash)) return null;
             var settings = new TextureImporterSettings();
             importer.ReadTextureSettings(settings);
             var target = EditorUserBuildSettings.activeBuildTarget;
             string platform = target == BuildTarget.Android ? "Android" : target == BuildTarget.iOS ? "iPhone" : "Standalone";
             var own = importer.GetPlatformTextureSettings(platform);
-            return known.Hash + "|" + JsonUtility.ToJson(settings) + "|" + JsonUtility.ToJson(importer.GetDefaultPlatformTextureSettings()) + "|" + JsonUtility.ToJson(own);
+            return hash + "|" + JsonUtility.ToJson(settings) + "|" + JsonUtility.ToJson(importer.GetDefaultPlatformTextureSettings()) + "|" + JsonUtility.ToJson(own);
+        }
+
+        /// <summary>
+        /// Converts a long Windows path (>= 248 chars) to extended-length form (<c>\\?\</c>) so Mono/Windows file I/O can
+        /// open deeply nested assets without throwing <see cref="DirectoryNotFoundException"/> or <see cref="PathTooLongException"/>.
+        /// </summary>
+        internal static string OpenablePath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return fullPath;
+            if (Path.DirectorySeparatorChar != '\\') return fullPath;
+            string normalized = fullPath.Replace('/', '\\');
+            if (normalized.Length < 248 || normalized.StartsWith(@"\\?\", StringComparison.Ordinal) || normalized.StartsWith(@"\\.\", StringComparison.Ordinal))
+                return normalized;
+            if (normalized.StartsWith(@"\\", StringComparison.Ordinal))
+                return @"\\?\UNC\" + normalized.Substring(2);
+            return @"\\?\" + normalized;
+        }
+
+        internal static bool TryHashFile(string fullPath, string cacheKey, out string hash)
+        {
+            hash = null;
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            try
+            {
+                var file = new FileInfo(OpenablePath(fullPath));
+                if (!file.Exists) return false;
+                long length = file.Length;
+                long written = file.LastWriteTimeUtc.Ticks;
+                if (!Hashes.TryGetValue(cacheKey, out var known) || known.Length != length || known.Written != written)
+                {
+                    using (var md5 = MD5.Create())
+                    using (var stream = file.OpenRead())
+                        known = (length, written, Convert.ToBase64String(md5.ComputeHash(stream)));
+                    Hashes[cacheKey] = known;
+                }
+                hash = known.Hash;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                return false;
+            }
         }
 
         /// <summary>

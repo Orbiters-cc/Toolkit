@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.25 — 2026-12-17
+
+- Duplicate-texture detection now opens deeply nested Windows asset paths over 260 characters using extended-length paths and skips individual unreadable files cleanly instead of aborting the whole avatar scan.
+
 ## 0.5.24 — 2026-12-17
 
 - N4N0's hand-player video light now matches the manual lamp's room reach, sits cleanly on the front face of the screen, and uses a linear colour curve so dark rooms pick up the video's colour clearly without clipping.
