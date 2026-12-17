@@ -1,5 +1,13 @@
 # Orbiters Toolkit
 
+## 0.5.24 — 2026-12-17
+
+- N4N0's hand-player video light now matches the manual lamp's room reach, sits cleanly on the front face of the screen, and uses a linear colour curve so dark rooms pick up the video's colour clearly without clipping.
+- N4N0's hand player now displays a flat N4N0 mark when no QR code is shown.
+- Updating N4N0 on an existing avatar refreshes the generated menu controller cleanly while preserving chosen options.
+
+**Light is optional and off by default.** Choose Light on N4N0's card in My Avatar to include it. Adding it gives your PC avatar a Poor performance rank or worse, even while the lamp is switched off. Walls do not block the light. Leave Light off in My Avatar to leave the lamp out of the avatar.
+
 ## 0.5.23 — 2026-12-15
 
 N4N0’s hand player now reports which hand holds it and when a guest takes it. The player screen also uses tighter bounds that follow the frame.
