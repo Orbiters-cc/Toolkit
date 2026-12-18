@@ -1,5 +1,19 @@
 # Orbiters Toolkit
 
+## 0.5.26 — 2026-12-17
+
+- New bridge for face tracking tools (`AvatarFaceTracking`): MCB replaces face tracking made for the previous body through My Avatar in one click, or opens its card when it needs the person's say, without depending on My Avatar.
+- New `FaceTrackingFit`: the one check saying whether an avatar's face tracking was made for another body (how many of the shapes it moves the face lacks), shared by MCB's warning and My Avatar's card. A setup renamed to the face at upload (My Avatar's legacy template) always fits.
+- `AvatarScope` says what uploads leave out (EditorOnly) in one place; the parameter budget no longer counts VRCFury components under a left-out object.
+- `UndoStep.Revert` undoes a step only while it is still the last one (an Undo button beside what a tool did).
+- The dependency plan shows its progress while it applies ("Downloading Pawlygon - VRC Facetracking 2.3.0…") instead of freezing.
+- VRChat's viseme names (`vrc.v_aa`, `AA_V_AA`, `Viseme_aa`…) are now recognised in one shared place, used by My Avatar and MCB.
+  It also handles `v_*`, `Viseme_*` and the `E`/`Eh` and `IH`/`EE` spellings, prefers the most explicit name, and always picks the same shape when two fit equally. A name is a viseme only when everything after its viseme word is one spelling: `Viseme_AA_R` or `Tail_V_U_P` are other shapes.
+- New `AvatarScope`: what belongs to one avatar, leaving out another avatar placed under it.
+- New `FaceTrackingSetups`: one shared answer to "what is a face tracking setup", used by My Avatar and MCB. A setup is what brings the tracked values to the avatar, not what reads them: native face tracking (on the descriptor, Pawlygon's component, a VRCFury Full Controller), or an object (VRCFury Full Controller, Modular Avatar parameters, the avatar's own expression parameters) declaring at least 3 of the values VRCFaceTracking sends (Unified Expressions or SRanipal names, binary parts included) together with a controller of its own that reads them. A template's parts under it count once, as the outermost.
+- New `ModularAvatar`: reads Modular Avatar's components without referencing it: the parameters a Parameters component declares (renamed and internal ones told apart), the parameters its menus and menu items name (a submenu item's menu asset included), and whether a component only places what its object brings (Bone Proxy, Blendshape Sync, Menu Group, Install Target, Visible Head Accessory). `FaceTrackingSetups` uses it, so internal parameters (Modular Avatar renames them) never count as tracked values.
+- `FaceTrackingSetups` reads OSCmooth's names (`LeftEyeXOSCm_Proxy`, `OSCm/Proxy/…`, `OSCm/Smooth/…`) and every binary part (`JawOpen64`, `JawOpen128` are `JawOpen`), plus SRanipal's `MouthOverlay` and `MaxDilation`. Values declared on one object and read by a controller elsewhere on the avatar (a parent, a second Full Controller, the descriptor's own parameters) are one setup; parameters nothing reads still never count. Override controllers are read through to their controller, and VRCFury's `allNonsyncedAreGlobal` is honoured. Which layers read tracked values can be asked per layer.
+
 ## 0.5.25 — 2026-12-17
 
 - Duplicate-texture detection now opens deeply nested Windows asset paths over 260 characters using extended-length paths and skips individual unreadable files cleanly instead of aborting the whole avatar scan.

@@ -29,3 +29,7 @@
 .orbiters-plan__cancel:hover { background-color: #3a3a3a; }
 .orbiters-plan__confirm { margin-right: 0; }
 .orbiters-dependency__plan { flex-basis: 100%; margin: 8px 0 2px 0; background-color: rgba(0, 0, 0, 0.25); }
+.orbiters-plan__progress { margin-top: 10px; }
+.orbiters-plan__progress-text { margin: 0 0 6px 0; padding: 0; font-size: 11px; color: #d6d6d6; white-space: normal; }
+.orbiters-plan__bar { height: 6px; border-radius: 3px; background-color: #2e2e2e; overflow: hidden; }
+.orbiters-plan__bar-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background-color: #00DA6D; transition-property: width; transition-duration: 0.35s; transition-timing-function: ease-out; }

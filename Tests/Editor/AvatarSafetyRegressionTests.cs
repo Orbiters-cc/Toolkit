@@ -54,6 +54,19 @@ public sealed class AvatarSafetyRegressionTests
         Assert.AreEqual(16, AvatarParameterBudget.Estimate(root).TotalBeforeCompression);
     }
 
+    // D2: what uploads leave out (an EditorOnly object, as a replaced face tracking setup is) brings no parameter.
+    [Test] public void ALeftOutFullControllerUsesNoParameterMemory()
+    {
+        root.AddComponent<VRCAvatarDescriptor>();
+        var parameters = Own(ScriptableObject.CreateInstance<VRCExpressionParameters>());
+        parameters.parameters = new[] { new VRCExpressionParameters.Parameter { name = "Tracked", valueType = VRCExpressionParameters.ValueType.Float, networkSynced = true } };
+        var old = Child("Old face tracking", root.transform);
+        AddFullController(parameters, Array.Empty<string>(), Child("Part", old).gameObject);
+        Assert.AreEqual(8, AvatarParameterBudget.Estimate(root).FullControllerBits);
+        old.tag = "EditorOnly";
+        Assert.AreEqual(0, AvatarParameterBudget.Estimate(root).FullControllerBits, "a component under an EditorOnly object is not uploaded");
+    }
+
     [Test] public void NegativeGlobalRuleKeepsControllersIndependent()
     {
         root.AddComponent<VRCAvatarDescriptor>();
@@ -170,12 +183,12 @@ public sealed class AvatarSafetyRegressionTests
         return mesh;
     }
 
-    private void AddFullController(VRCExpressionParameters parameters, IEnumerable<string> globals)
+    private void AddFullController(VRCExpressionParameters parameters, IEnumerable<string> globals, GameObject host = null)
     {
         Type Find(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).FirstOrDefault(t => t != null);
         var componentType = Find("VF.Model.VRCFury"); var controllerType = Find("VF.Model.Feature.FullController");
         Assert.NotNull(componentType, "VRCFury is required for these integration tests.");
-        var component = root.AddComponent(componentType);
+        var component = (host ?? root).AddComponent(componentType);
         var controller = Activator.CreateInstance(controllerType);
         var entries = (IList)controllerType.GetField("prms").GetValue(controller);
         var entryType = entries.GetType().GetGenericArguments()[0]; var entry = Activator.CreateInstance(entryType);

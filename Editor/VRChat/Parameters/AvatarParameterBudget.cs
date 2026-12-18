@@ -111,7 +111,8 @@ namespace Orbiters.Toolkit.Editor.VRChat.Parameters
 
             bool IsFaceTracking(GameObject go) => go != null && IsFaceTrackingOwner(go);
             bool IsCustomBase(GameObject go) => go != null && !IsFaceTracking(go) && options?.IsCustomBase != null && options.IsCustomBase(go);
-            var components = avatarRoot.GetComponentsInChildren(vrcFuryType, true);
+            // What the upload keeps: a component left out (EditorOnly, a setup a replace made way for) brings no parameter.
+            var components = AvatarScope.Uploaded(avatarRoot.transform, vrcFuryType).ToArray();
             budget.FullControllerBits = FullControllerBits(components, synced, descriptorRemoved, parameters, IsCustomBase, IsFaceTracking, out int customControllers, out int faceControllers);
             budget.ToggleBits = ToggleBits(components, parameters, IsCustomBase, IsFaceTracking, out int customToggles, out int faceToggles);
             budget.TotalBeforeCompression = budget.DescriptorBits + budget.ToggleBits + budget.FullControllerBits;

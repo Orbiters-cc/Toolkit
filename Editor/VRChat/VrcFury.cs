@@ -195,10 +195,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         /// <summary>
         /// Whether a Full Controller (its feature) shares <paramref name="name"/> with the avatar (its "globalParams" rules:
-        /// names, "prefix*" wildcards, "!" exceptions) instead of giving it its own namespace.
+        /// names, "prefix*" wildcards, "!" exceptions) instead of giving it its own namespace. With its (deprecated) "all
+        /// non-synced are global", every name its parameters do not <paramref name="declared">declare</paramref> is shared too.
         /// </summary>
-        public static bool IsGlobalParameter(object fullController, string name)
+        public static bool IsGlobalParameter(object fullController, string name, bool declared = true)
         {
+            if (!declared && Field(fullController, "allNonsyncedAreGlobal") is bool all && all) return true;
             var rules = Field(fullController, "globalParams") as IEnumerable<string>;
             bool global = false;
             foreach (string rule in rules ?? Enumerable.Empty<string>())

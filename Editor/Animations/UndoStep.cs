@@ -14,26 +14,39 @@ namespace Orbiters.Toolkit.Editor.Animations
     {
         private static MethodInfo records;
         private readonly int group;
-        private readonly string name;
         private int count = -1;
+        private string top;
 
-        private UndoStep(int group, string name) { this.group = group; this.name = name; }
+        private UndoStep(int group) { this.group = group; }
 
         /// <summary>The step made by the current event (call it right after the change).</summary>
         public static UndoStep Last()
         {
-            var step = new UndoStep(Undo.GetCurrentGroup(), Undo.GetCurrentGroupName());
-            // The history once the event is over: the step is then the last one.
-            EditorApplication.delayCall += () =>
+            var step = new UndoStep(Undo.GetCurrentGroup());
+            // The history once the event is over: the step is then the last one. Unity lists each record of a step (its
+            // last one may be named after the change it made, "Modified … in …"), so the step is known by the history's
+            // length and last record then; it is still the last step while both are the same.
+            // Read on the editor's next update, which also runs while Unity is in the background (a delayed call waits there).
+            EditorApplication.CallbackFunction read = null;
+            read = () =>
             {
-                step.count = History(out string top);
-                if (top != step.name) step.count = -1;
+                EditorApplication.update -= read;
+                step.count = History(out step.top);
             };
+            EditorApplication.update += read;
             return step;
         }
 
         /// <summary>Whether the step is still the last one of the history.</summary>
-        public bool IsLast => count >= 0 && History(out string top) == count && top == name;
+        public bool IsLast => count >= 0 && History(out string last) == count && last == top;
+
+        /// <summary>Undoes the step while it is still the last one (an Undo button beside what it did); false when it isn't.</summary>
+        public bool Revert()
+        {
+            if (!IsLast) return false;
+            Undo.PerformUndo();
+            return true;
+        }
 
         /// <summary>Runs <paramref name="change"/> as a new Undo step, merged into this one when it is still the last.</summary>
         public void Join(Action change)
@@ -44,7 +57,7 @@ namespace Orbiters.Toolkit.Editor.Animations
             if (join) Undo.CollapseUndoOperations(group);
         }
 
-        // The Undo history's length and its last step's name, through Unity's own list (internal): -1 when unavailable.
+        // The Undo history's length and its last record's name, through Unity's own list (internal): -1 when unavailable.
         private static int History(out string top)
         {
             top = null;

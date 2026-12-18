@@ -547,5 +547,18 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 default: return $"{step.DisplayName} needs your attention";
             }
         }
+
+        /// <summary>What a step is doing while it runs: "Downloading VRCFury 1.1334.0", "Updating Modular Avatar to 1.12.5".</summary>
+        public static string Doing(VpmPlanStep step)
+        {
+            switch (step.Action)
+            {
+                case VpmStepAction.Install: return $"Downloading {step.DisplayName} {step.To}";
+                case VpmStepAction.Upgrade: return $"Updating {step.DisplayName} to {step.To}";
+                case VpmStepAction.Downgrade: return $"Changing {step.DisplayName} to {step.To}";
+                case VpmStepAction.Remove: return $"Removing {step.DisplayName}";
+                default: return Describe(step);
+            }
+        }
     }
 }

@@ -293,7 +293,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
             for (int i = 0; i < changes.Count; i++)
             {
                 var step = changes[i];
-                work.Add(new Work { Text = VpmDependencyPlan.Describe(step) + "…", At = Mathf.Lerp(0.25f, 0.85f, (float)i / changes.Count), Run = r =>
+                work.Add(new Work { Text = VpmDependencyPlan.Doing(step) + "…", At = Mathf.Lerp(0.25f, 0.85f, (float)i / changes.Count), Run = r =>
                 {
                     if (step.Action == VpmStepAction.Remove)
                     {

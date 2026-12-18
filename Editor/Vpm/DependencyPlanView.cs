@@ -13,7 +13,9 @@ namespace Orbiters.Toolkit.Editor.Vpm
     {
         private const string StyleSheetPath = "Packages/orbiters.toolkit/Editor/Vpm/dependency-prompt.uss";
         public VpmDependencyPlan Plan { get; }
-        private readonly Button confirm;
+        private readonly Button confirm, cancel;
+        private VisualElement progress, fill;
+        private Label progressText;
 
         public DependencyPlanView(VpmDependencyPlan plan, string title, Action<VpmDependencyPlan> confirmed, Action cancelled, string confirmLabel = null)
         {
@@ -45,7 +47,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 var blocked = new Label("Nothing is changed until these are solved."); blocked.AddToClassList("orbiters-plan__note"); blocked.AddToClassList("orbiters-plan__note--warning"); Add(blocked);
             }
             var actions = new VisualElement(); actions.AddToClassList("orbiters-plan__actions"); Add(actions);
-            var cancel = new Button { text = "Cancel" }; cancel.AddToClassList("orbiters-plan__cancel"); actions.Add(cancel);
+            cancel = new Button { text = "Cancel" }; cancel.AddToClassList("orbiters-plan__cancel"); actions.Add(cancel);
             ButtonInteraction.RegisterImmediateClick(cancel, () => cancelled?.Invoke());
             int changes = plan.Changes.Count();
             confirm = new Button { text = confirmLabel ?? (changes == 0 ? "Continue" : changes == 1 ? "Install 1 package" : $"Install {changes} packages") };
@@ -53,6 +55,24 @@ namespace Orbiters.Toolkit.Editor.Vpm
             confirm.SetEnabled(plan.CanApply);
             actions.Add(confirm);
             ButtonInteraction.RegisterImmediateClick(confirm, () => { confirm.SetEnabled(false); confirmed?.Invoke(plan); });
+        }
+
+        /// <summary>
+        /// The accepted plan being applied: its buttons give way to what is happening now ("Downloading Pawlygon VRC
+        /// Facetracking…") over a bar filling to <paramref name="fraction"/>, so the editor never looks frozen.
+        /// </summary>
+        public void Working(string text, float fraction)
+        {
+            if (progress == null)
+            {
+                confirm.parent.style.display = DisplayStyle.None;
+                progress = new VisualElement(); progress.AddToClassList("orbiters-plan__progress"); Add(progress);
+                progressText = new Label(); progressText.AddToClassList("orbiters-plan__progress-text"); progress.Add(progressText);
+                var bar = new VisualElement(); bar.AddToClassList("orbiters-plan__bar"); progress.Add(bar);
+                fill = new VisualElement(); fill.AddToClassList("orbiters-plan__bar-fill"); bar.Add(fill);
+            }
+            progressText.text = text;
+            fill.style.width = Length.Percent(UnityEngine.Mathf.Clamp01(fraction) * 100f);
         }
 
         // "vcc.vrcfury.com", "spokeek.github.io/goloco/index.json": the host alone does not tell repositories on a shared host apart.
