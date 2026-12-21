@@ -192,47 +192,73 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.That(PhotoshootSketch.SubSamples(0.5f), Is.EqualTo(2));
             Assert.That(PhotoshootSketch.SubSamples(240f / 720f), Is.EqualTo(3));
             Assert.That(PhotoshootSketch.SubSamples(0.01f), Is.EqualTo(4));
+            Assert.That(PhotoshootSketch.OutlineTaps(1.5f), Is.EqualTo((1.5f, 1f)));
+            Assert.That(PhotoshootSketch.OutlineTaps(0.5f), Is.EqualTo((1f, 0.25f)));
         }
 
         [Test]
         public void ASmallShotLooksLikeALargeOneMadeSmaller()
         {
-            // A thumbnail under the reference's height: its fibres and hatching agree with the shot drawn at the reference's
-            // height and made smaller (box), instead of aliasing into streaks. A mid grey, where both show most.
-            const int bigW = 240, bigH = 720, f = 3;
-            Texture2D Grey(int w, int h)
+            // A thumbnail under the reference's height: its outlines, ink, fibres and hatching agree with the shot drawn at
+            // the reference's height and made smaller (box), instead of aliasing into specks and streaks. A snowy texture
+            // (6-pixel flecks: detail the small shot still has, so only aliasing tells them apart; away from the ink's
+            // threshold) with a dark disc and bar: N4N0's test picture.
+            const int bigW = 240, bigH = 720, f = 3, smallW = bigW / f, smallH = bigH / f;
+            var bigPx = new Color32[bigW * bigH];
+            for (int top = 0; top < bigH; top++)
+            for (int x = 0; x < bigW; x++)
+            {
+                uint hash = unchecked((((uint)(x / 6) * 73856093u) ^ ((uint)(top / 6) * 19349663u)) * 2654435761u) >> 24;
+                float dx = x - 120f, dy = top - 300f;
+                byte v = dx * dx + dy * dy < 70f * 70f || (x >= 180 && x < 200) ? (byte)40 : (byte)(200 + hash % 50);
+                bigPx[(bigH - 1 - top) * bigW + x] = new Color32(v, v, v, 255);
+            }
+            var smallPx = new Color32[smallW * smallH];
+            for (int y = 0; y < smallH; y++)
+            for (int x = 0; x < smallW; x++)
+            {
+                int sum = 0;
+                for (int j = 0; j < f; j++)
+                for (int i = 0; i < f; i++)
+                    sum += bigPx[(y * f + j) * bigW + x * f + i].r;
+                byte v = (byte)((sum + f * f / 2) / (f * f));
+                smallPx[y * smallW + x] = new Color32(v, v, v, 255);
+            }
+            Texture2D Make(int w, int h, Color32[] px)
             {
                 var t = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
-                var px = new Color32[w * h];
-                for (int i = 0; i < px.Length; i++) px[i] = new Color32(128, 128, 128, 255);
                 t.SetPixels32(px);
                 t.Apply();
                 return t;
             }
-            var big = Grey(bigW, bigH);
-            var small = Grey(bigW / f, bigH / f);
+            var big = Make(bigW, bigH, bigPx);
+            var small = Make(smallW, smallH, smallPx);
             try
             {
-                foreach (var effect in new[] { PhotoshootEffect.InkBleed, PhotoshootEffect.Pencil })
+                var means = new float[2];
+                var effects = new[] { PhotoshootEffect.InkBleed, PhotoshootEffect.Pencil };
+                for (int e = 0; e < 2; e++)
                 {
                     var s = new PhotoshootEffectSettings();
-                    s.SetOn(effect, true);
+                    s.SetOn(effects[e], true);
                     var b = Draw(big, bigW, bigH, s);
-                    var a = Draw(small, bigW / f, bigH / f, s);
+                    var a = Draw(small, smallW, smallH, s);
                     float off = 0f;
-                    for (int y = 0; y < bigH / f; y++)
-                    for (int x = 0; x < bigW / f; x++)
+                    for (int y = 0; y < smallH; y++)
+                    for (int x = 0; x < smallW; x++)
                     {
                         float sum = 0f;
                         for (int j = 0; j < f; j++)
                         for (int i = 0; i < f; i++)
                             sum += b[(y * f + j) * bigW + x * f + i].r;
-                        off += Mathf.Abs(a[y * (bigW / f) + x].r - sum / (f * f));
+                        off += Mathf.Abs(a[y * smallW + x].r - sum / (f * f));
                     }
-                    float mean = off / ((bigW / f) * (bigH / f));
-                    Debug.Log($"[sketch] {effect} small: {mean:F2} of 255 off the large shot made smaller");
-                    Assert.That(mean, Is.LessThan(1f), effect.ToString());
+                    means[e] = off / (smallW * smallH);
+                    Debug.Log($"[sketch] {effects[e]} small: {means[e]:F2} of 255 off the large shot made smaller");
                 }
+                // N4N0's limits: without the sub-points and the outline's wider taps 1.97 and 39.8, with them 1.38 and 4.0.
+                Assert.That(means[0], Is.LessThan(1.6f), "ink bleed");
+                Assert.That(means[1], Is.LessThan(5f), "pencil");
             }
             finally
             {

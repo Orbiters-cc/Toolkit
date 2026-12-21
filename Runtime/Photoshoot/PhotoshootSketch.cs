@@ -31,6 +31,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// most 4 (N4N0's sketch::subsamples).</summary>
         internal static int SubSamples(float k) => k >= 1f ? 1 : Mathf.Clamp((int)Mathf.Ceil(1f / k), 1, 4);
 
+        /// <summary>The pencil outline's Laplacian: its taps' distance in pixels (a pixel of the reference, but at least one of
+        /// the shot's) and the gain that brings a wider one back to the reference's (a Laplacian grows with the square of
+        /// its taps' distance). From the reference's height up, (k, 1) (N4N0's sketch::outline_taps).</summary>
+        internal static (float taps, float gain) OutlineTaps(float k)
+        {
+            float taps = Mathf.Max(k, 1f);
+            return (taps, (k / taps) * (k / taps));
+        }
+
         /// <summary>The look over <paramref name="current"/>, into a temporary texture of the shot's size.</summary>
         internal static RenderTexture Draw(Material effects, Texture current, int width, int height, PhotoshootEffectSettings settings, bool ink,
             Func<int, int, RenderTextureFormat, RenderTexture> temporary)
@@ -38,6 +47,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             float k = Mathf.Max(height / ReferenceHeight, 1e-3f);
             effects.SetTexture("_Turbulence", Tables());
             effects.SetFloat("_SketchSamples", SubSamples(k));
+            var (taps, gain) = OutlineTaps(k);
+            effects.SetVector("_SketchOutline", new Vector4(taps, gain, 0f, 0f));
             // The grey, premultiplied as (grey, alpha), kept in half floats and read texel by texel.
             var grey = Exact(temporary(width, height, RenderTextureFormat.ARGBHalf));
             float sigma;

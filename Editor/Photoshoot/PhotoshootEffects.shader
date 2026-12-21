@@ -31,7 +31,8 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
     // Ink bleed: how far the ink is pushed (px), the scale (px per pixel of the 720-high reference), the threshold, the
     // grain. Pencil: the hatching, the outline, the darkness, the scale.
     float4 _Sketch;
-    float _SketchSamples; // sub-points a side for the fibres and the hatching (PhotoshootSketch.SubSamples)
+    float _SketchSamples; // sub-points a side for the ink, the fibres and the hatching (PhotoshootSketch.SubSamples)
+    float4 _SketchOutline; // the pencil outline's taps apart (px) and gain (PhotoshootSketch.OutlineTaps)
     float4 _Soften;   // a blur's reach (px), its direction (x, y)
     float _Kernel[32];
     float4 _InkColor, _PaperColor; // encoded sRGB
@@ -414,15 +415,15 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
     float4 FragInk(v2f i) : SV_Target
     {
         float2 pixel = PixelOf(i.uv);
-        float4 b = tex2Dlod(_SketchTex, float4(UvOf(pixel), 0, 0));
-        float g = b.y > 0 ? b.x / b.y : 0;
-        float tone = saturate(9 * g - 9 * _Sketch.z + 0.5);
         float grain = _Sketch.w;
         int n = (int)_SketchSamples;
+        float step = 1.0 / n;
         float sum = 0;
+        // Each sub-point its own ink (the bled grey between pixels; at 1 a side, the pixel's own) and fibres, averaged.
         [loop] for (int j = 0; j < n; j++)
             [loop] for (int i = 0; i < n; i++)
             {
+                float tone = saturate(9 * SoftGrey(pixel.x + (i + 0.5) * step, pixel.y + (j + 0.5) * step) - 9 * _Sketch.z + 0.5);
                 float fibre = Fractal2(9, 0, 0, 0.9, 2, SubPoint(pixel, float2(i, j), n, _Sketch.y)).x;
                 float speck = saturate(grain * 0.25 - grain * 0.5 * fibre);
                 sum += speck + tone * (1 - speck);
@@ -436,11 +437,12 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
         float4 p = tex2Dlod(_MainTex, float4(UvOf(pixel), 0, 0));
         float k = _Sketch.w;
         float2 centre = pixel + 0.5;
+        float taps = _SketchOutline.x;
         float around = 0;
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
-                if (dx != 0 || dy != 0) around += SoftGrey(centre.x + dx * k, centre.y + dy * k);
-        float edges = saturate(8 * SoftGrey(centre.x, centre.y) - around);
+                if (dx != 0 || dy != 0) around += SoftGrey(centre.x + dx * taps, centre.y + dy * taps);
+        float edges = saturate(_SketchOutline.y * (8 * SoftGrey(centre.x, centre.y) - around));
         float tone = pow(saturate(Grey709(Shown(p.rgb))), 1.25 - _Sketch.z * 0.75);
         float s = _Sketch.x;
         float k1 = s * 1.25, k2 = (1 - s) * 0.75;
