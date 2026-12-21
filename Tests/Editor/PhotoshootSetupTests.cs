@@ -57,6 +57,14 @@ public sealed class PhotoshootSetupTests
         state.Effects.ComicColors = 7;
         state.Effects.ComicDots = true;
         state.Effects.ComicDotSize = .8f;
+        state.Effects.SetOn(PhotoshootEffect.Pencil, true);
+        state.Effects.SetAmount(PhotoshootEffect.Pencil, .7f);
+        state.Effects.PencilOutline = .25f;
+        state.Effects.PencilDarkness = .9f;
+        state.Effects.PencilColors = 2;
+        state.Effects.InkThreshold = .3f;
+        state.Effects.InkGrain = .1f;
+        state.Effects.InkColors = 3;
         state.FramingPreset = null;
         state.Zoom = 2.5f;
         state.Placement = new Vector2(.1f, -.2f);
@@ -97,6 +105,10 @@ public sealed class PhotoshootSetupTests
         Assert.That(back.Effects.Amount(PhotoshootEffect.Vignette), Is.EqualTo(-.4f).Within(1e-5f));
         Assert.That((back.Effects.ComicColors, back.Effects.ComicDots), Is.EqualTo((7, true)));
         Assert.That(back.Effects.ComicDotSize, Is.EqualTo(.8f).Within(1e-5f));
+        Assert.That((back.Effects.IsOn(PhotoshootEffect.Pencil), back.Effects.IsOn(PhotoshootEffect.InkBleed)), Is.EqualTo((true, false)));
+        Assert.That(back.Effects.Amount(PhotoshootEffect.Pencil), Is.EqualTo(.7f).Within(1e-5f));
+        Assert.That((back.Effects.PencilOutline, back.Effects.PencilDarkness, back.Effects.PencilColors), Is.EqualTo((.25f, .9f, 2)));
+        Assert.That((back.Effects.InkThreshold, back.Effects.InkGrain, back.Effects.InkColors), Is.EqualTo((.3f, .1f, 3)));
         Assert.That(back.FramingPreset, Is.Null);
         Assert.That(back.Zoom, Is.EqualTo(2.5f).Within(1e-5f));
         Assert.That(back.Placement, Is.EqualTo(new Vector2(.1f, -.2f)));

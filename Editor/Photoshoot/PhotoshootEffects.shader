@@ -1,7 +1,7 @@
 // The photoshoot's effects over a rendered shot. Sizes are fractions of the image (or scale with its height), so the small
 // live preview looks like the full-size capture. Passes: 0 ambient occlusion, 1 occlusion applied, 2 depth of field,
 // 3-5 bloom (threshold, down, up), 6 the rest in one go (lens distortion, chromatic aberration, bloom, comic halftone,
-// vignette, grain).
+// vignette, grain), 7-11 Ink bleed and Pencil (PhotoshootSketch.cs: the grey pushed about or not, softened, drawn).
 Shader "Hidden/Orbiters/PhotoshootEffects"
 {
     Properties
@@ -28,6 +28,16 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
     float4 _Halftone; // on (1) or off, dot cell (px), outline width (px), grain seed
     float4 _Comic;    // tones, dots on (1) or off
     float _Focus;     // distance of the avatar's view point (m)
+    // Ink bleed: how far the ink is pushed (px), the scale (px per pixel of the 720-high reference), the threshold, the
+    // grain. Pencil: the hatching, the outline, the darkness, the scale.
+    float4 _Sketch;
+    float _SketchSamples; // sub-points a side for the fibres and the hatching (PhotoshootSketch.SubSamples)
+    float4 _Soften;   // a blur's reach (px), its direction (x, y)
+    float _Kernel[32];
+    float4 _InkColor, _PaperColor; // encoded sRGB
+    sampler2D _Turbulence;  // PhotoshootSketch.Tables: 514 wide, 9 rows a seed
+    sampler2D _SketchTex;   // the grey (premultiplied as grey, alpha), softened
+    float4 _SketchTex_TexelSize;
 
     struct v2f
     {
@@ -259,6 +269,202 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
     #endif
     }
 
+    // ---- Ink bleed and Pencil (PhotoshootSketch.cs; N4N0's photo/sketch.rs does the same) ---------------------------
+    // Pixels are counted from the top, as in N4N0 and the saved picture; uv runs from the bottom.
+
+    float EncodeSrgb(float v)
+    {
+        v = saturate(v);
+        return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    }
+
+    float DecodeSrgb(float v)
+    {
+        v = saturate(v);
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    // What the filters see of a colour as stored: encoded values.
+    float3 Shown(float3 c)
+    {
+    #ifdef UNITY_COLORSPACE_GAMMA
+        return saturate(c);
+    #else
+        return float3(EncodeSrgb(c.r), EncodeSrgb(c.g), EncodeSrgb(c.b));
+    #endif
+    }
+
+    float3 Stored(float3 c)
+    {
+    #ifdef UNITY_COLORSPACE_GAMMA
+        return c;
+    #else
+        return float3(DecodeSrgb(c.r), DecodeSrgb(c.g), DecodeSrgb(c.b));
+    #endif
+    }
+
+    float Grey709(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+    // The pixel (from the top) under the fragment.
+    float2 PixelOf(float2 uv) { return floor(float2(uv.x, 1 - uv.y) * _Screen.xy); }
+
+    float2 UvOf(float2 pixel)
+    {
+        pixel = clamp(pixel, 0, _Screen.xy - 1);
+        return float2((pixel.x + 0.5) * _Screen.z, 1 - (pixel.y + 0.5) * _Screen.w);
+    }
+
+    float Table(float row, float i) { return tex2Dlod(_Turbulence, float4((i + 0.5) / 514.0, (row + 0.5) / 36.0, 0, 0)).r; }
+
+    // The specification's noise2 of channels ca and cb of the seed at row `seed` (0, 9, 18, 27).
+    float2 Noise2(float seed, float ca, float cb, float x, float y)
+    {
+        float tx = x + 4096.0, ty = y + 4096.0;
+        float ix = floor(tx), iy = floor(ty);
+        float bx0 = fmod(ix, 256.0), by0 = fmod(iy, 256.0);
+        float bx1 = fmod(bx0 + 1, 256.0), by1 = fmod(by0 + 1, 256.0);
+        float rx0 = tx - ix, ry0 = ty - iy;
+        float rx1 = rx0 - 1, ry1 = ry0 - 1;
+        float i = Table(seed, bx0), j = Table(seed, bx1);
+        float b00 = Table(seed, i + by0), b10 = Table(seed, j + by0), b01 = Table(seed, i + by1), b11 = Table(seed, j + by1);
+        float sx = rx0 * rx0 * (3 - 2 * rx0), sy = ry0 * ry0 * (3 - 2 * ry0);
+        float2 o;
+        [unroll] for (int k = 0; k < 2; k++)
+        {
+            float c = k == 0 ? ca : cb;
+            float gx = seed + 1 + 2 * c, gy = seed + 2 + 2 * c;
+            float u = rx0 * Table(gx, b00) + ry0 * Table(gy, b00);
+            float v = rx1 * Table(gx, b10) + ry0 * Table(gy, b10);
+            float a = u + sx * (v - u);
+            u = rx0 * Table(gx, b01) + ry1 * Table(gy, b01);
+            v = rx1 * Table(gx, b11) + ry1 * Table(gy, b11);
+            float b = u + sx * (v - u);
+            o[k] = a + sy * (b - a);
+        }
+        return o;
+    }
+
+    // feTurbulence type="fractalNoise" of two channels at a point.
+    float2 Fractal2(float seed, float ca, float cb, float2 frequency, int octaves, float2 p)
+    {
+        float2 v = p * frequency, sum = 0;
+        float ratio = 1;
+        for (int o = 0; o < octaves; o++)
+        {
+            sum += Noise2(seed, ca, cb, v.x, v.y) / ratio;
+            v *= 2;
+            ratio *= 2;
+        }
+        return saturate((sum + 1) * 0.5);
+    }
+
+    // Where the noise is read for a pixel: its centre in pixels of the reference, and the half pixel Chrome adds.
+    float2 NoisePoint(float2 pixel, float k) { return (pixel + 0.5) / k + 0.5; }
+
+    // NoisePoint of the sub-point ij of n x n in the pixel (its centre when n is 1).
+    float2 SubPoint(float2 pixel, float2 ij, int n, float k) { return (pixel + (ij + 0.5) * (1.0 / n)) / k + 0.5; }
+
+    float4 GreyOf(float2 pixel)
+    {
+        float4 c = tex2Dlod(_MainTex, float4(UvOf(pixel), 0, 0));
+        float a = saturate(c.a);
+        return float4(Grey709(Shown(c.rgb)) * a, a, 0, 0);
+    }
+
+    float4 FragInkRough(v2f i) : SV_Target
+    {
+        float2 pixel = PixelOf(i.uv);
+        float2 d = _Sketch.x * (Fractal2(0, 0, 1, 0.035, 3, NoisePoint(pixel, _Sketch.y)) - 0.5);
+        return GreyOf(floor(pixel + d + 0.5));
+    }
+
+    float4 FragPencilGrey(v2f i) : SV_Target { return GreyOf(PixelOf(i.uv)); }
+
+    // One pass of the gaussian or of a box blur: _Kernel's weights, _Soften.x texels each side along _Soften.yz.
+    float4 FragSoften(v2f i) : SV_Target
+    {
+        float2 pixel = PixelOf(i.uv);
+        int r = (int)_Soften.x;
+        float4 s = 0;
+        for (int k = -r; k <= r; k++)
+            s += tex2Dlod(_MainTex, float4(UvOf(pixel + _Soften.yz * k), 0, 0)) * _Kernel[k + r];
+        return s;
+    }
+
+    // The softened grey, bilinear between pixel centres (N4N0's Image::sample), divided by its alpha.
+    float SoftGrey(float x, float y)
+    {
+        float2 f = float2(x, y) - 0.5;
+        float2 p0 = floor(f);
+        float2 t = f - p0;
+        float4 a = tex2Dlod(_SketchTex, float4(UvOf(p0), 0, 0));
+        float4 b = tex2Dlod(_SketchTex, float4(UvOf(p0 + float2(1, 0)), 0, 0));
+        float4 c = tex2Dlod(_SketchTex, float4(UvOf(p0 + float2(0, 1)), 0, 0));
+        float4 d = tex2Dlod(_SketchTex, float4(UvOf(p0 + float2(1, 1)), 0, 0));
+        float4 v = lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+        return v.y > 0 ? v.x / v.y : 0;
+    }
+
+    float4 Sketched(float tone, float alpha)
+    {
+        float3 c = lerp(_InkColor.rgb, _PaperColor.rgb, saturate(tone));
+        return float4(Stored(c), alpha);
+    }
+
+    float4 FragInk(v2f i) : SV_Target
+    {
+        float2 pixel = PixelOf(i.uv);
+        float4 b = tex2Dlod(_SketchTex, float4(UvOf(pixel), 0, 0));
+        float g = b.y > 0 ? b.x / b.y : 0;
+        float tone = saturate(9 * g - 9 * _Sketch.z + 0.5);
+        float grain = _Sketch.w;
+        int n = (int)_SketchSamples;
+        float sum = 0;
+        [loop] for (int j = 0; j < n; j++)
+            [loop] for (int i = 0; i < n; i++)
+            {
+                float fibre = Fractal2(9, 0, 0, 0.9, 2, SubPoint(pixel, float2(i, j), n, _Sketch.y)).x;
+                float speck = saturate(grain * 0.25 - grain * 0.5 * fibre);
+                sum += speck + tone * (1 - speck);
+            }
+        return Sketched(sum / (n * n), tex2Dlod(_MainTex, float4(UvOf(pixel), 0, 0)).a);
+    }
+
+    float4 FragPencil(v2f i) : SV_Target
+    {
+        float2 pixel = PixelOf(i.uv);
+        float4 p = tex2Dlod(_MainTex, float4(UvOf(pixel), 0, 0));
+        float k = _Sketch.w;
+        float2 centre = pixel + 0.5;
+        float around = 0;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (dx != 0 || dy != 0) around += SoftGrey(centre.x + dx * k, centre.y + dy * k);
+        float edges = saturate(8 * SoftGrey(centre.x, centre.y) - around);
+        float tone = pow(saturate(Grey709(Shown(p.rgb))), 1.25 - _Sketch.z * 0.75);
+        float s = _Sketch.x;
+        float k1 = s * 1.25, k2 = (1 - s) * 0.75;
+        float sa = min(k1 + k2, 1);
+        float dark = 1 - tone;
+        int n = (int)_SketchSamples;
+        float lit = 0;
+        [loop] for (int j = 0; j < n; j++)
+            [loop] for (int i = 0; i < n; i++)
+            {
+                float2 np = SubPoint(pixel, float2(i, j), n, k);
+                float2 a = Fractal2(18, 0, 3, float2(0.012, 0.85), 2, np);
+                float2 b = Fractal2(27, 0, 3, float2(0.85, 0.012), 2, np);
+                float alpha = 0.65 * a.y + 0.35 * b.y;
+                float r = alpha > 0 ? (0.65 * a.x * a.y + 0.35 * b.x * b.y) / alpha : 0;
+                float hatch = saturate(2.4 * r - 0.55);
+                lit += 1 - clamp(k1 * dark * hatch + k2 * dark, 0, sa) / sa;
+            }
+        lit /= n * n;
+        float o = _Sketch.y * 14;
+        float lines = saturate(1 + o * 0.035 - o * edges);
+        return Sketched(lit * lines, p.a);
+    }
+
     float4 FragFinal(v2f i) : SV_Target
     {
         float2 uv = Distort(i.uv);
@@ -328,6 +534,31 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
             #pragma vertex vert
             #pragma fragment FragFinal
             #pragma target 3.0
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragInkRough
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragPencilGrey
+            #pragma target 3.0
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragSoften
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragInk
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragPencil
+            #pragma target 3.5
             ENDCG }
     }
 }

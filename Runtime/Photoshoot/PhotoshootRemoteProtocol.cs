@@ -394,6 +394,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public int comicColors = PhotoshootEffectSettings.DefaultComicColors;
             public bool comicDots;
             public float comicDotSize = PhotoshootEffectSettings.DefaultComicDotSize;
+            // Ink bleed (its amount the bleed) and Pencil (its amount the hatching), and their other settings.
+            public EffectValueDto inkBleed = new EffectValueDto();
+            public float inkThreshold = PhotoshootEffectSettings.DefaultInkThreshold;
+            public float inkGrain = PhotoshootEffectSettings.DefaultInkGrain;
+            public int inkColors;
+            public EffectValueDto pencil = new EffectValueDto { amount = PhotoshootEffectSettings.DefaultPencilStrokes };
+            public float pencilOutline = PhotoshootEffectSettings.DefaultPencilOutline;
+            public float pencilDarkness = PhotoshootEffectSettings.DefaultPencilDarkness;
+            public int pencilColors;
 
             internal static EffectsDto From(PhotoshootEffectSettings s) => new EffectsDto
             {
@@ -408,6 +417,14 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 comicColors = s.ComicColors,
                 comicDots = s.ComicDots,
                 comicDotSize = s.ComicDotSize,
+                inkBleed = new EffectValueDto { on = s.IsOn(PhotoshootEffect.InkBleed), amount = s.Amount(PhotoshootEffect.InkBleed) },
+                inkThreshold = s.InkThreshold,
+                inkGrain = s.InkGrain,
+                inkColors = s.InkColors,
+                pencil = new EffectValueDto { on = s.IsOn(PhotoshootEffect.Pencil), amount = s.Amount(PhotoshootEffect.Pencil) },
+                pencilOutline = s.PencilOutline,
+                pencilDarkness = s.PencilDarkness,
+                pencilColors = s.PencilColors,
             };
 
             internal void ApplyTo(PhotoshootEffectSettings s)
@@ -423,6 +440,14 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 s.ComicColors = comicColors;
                 s.ComicDots = comicDots;
                 s.ComicDotSize = comicDotSize;
+                ApplyOne(s, PhotoshootEffect.InkBleed, inkBleed);
+                s.InkThreshold = inkThreshold;
+                s.InkGrain = inkGrain;
+                s.InkColors = inkColors;
+                ApplyOne(s, PhotoshootEffect.Pencil, pencil);
+                s.PencilOutline = pencilOutline;
+                s.PencilDarkness = pencilDarkness;
+                s.PencilColors = pencilColors;
             }
 
             private static void ApplyOne(PhotoshootEffectSettings s, PhotoshootEffect e, EffectValueDto v)

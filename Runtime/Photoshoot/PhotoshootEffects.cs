@@ -15,23 +15,53 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         ChromaticAberration,
         Grain,
         LensDistortion,
-        Vignette
+        Vignette,
+        InkBleed,
+        Pencil
     }
 
     /// <summary>
     /// Which effects are on and how strong each one is (1 is the usual strength; some go further, the vignette below
-    /// zero), and the comic's tones and dots.
+    /// zero), the comic's tones and dots, and the settings of Ink bleed and Pencil (their amounts are the bleed and the
+    /// hatching).
     /// </summary>
     public sealed class PhotoshootEffectSettings
     {
         public const float DefaultAmount = 0.5f;
         public const int MinComicColors = 2, MaxComicColors = 12, DefaultComicColors = 4;
         public const float DefaultComicDotSize = 0.3f;
+        public const float DefaultInkThreshold = 0.65f, MinInkThreshold = 0.2f, MaxInkThreshold = 0.9f, DefaultInkGrain = 0.4f;
+        public const float DefaultPencilStrokes = 0.35f, DefaultPencilOutline = 0.8f, DefaultPencilDarkness = 0.6f;
         public static readonly PhotoshootEffect[] All = (PhotoshootEffect[])Enum.GetValues(typeof(PhotoshootEffect));
+
+        /// <summary>The order the panel lists them in: Ink bleed and Pencil after the comic, as N4N0 shows them.</summary>
+        public static readonly PhotoshootEffect[] Listed =
+        {
+            PhotoshootEffect.Bloom, PhotoshootEffect.Halftone, PhotoshootEffect.InkBleed, PhotoshootEffect.Pencil,
+            PhotoshootEffect.AmbientOcclusion, PhotoshootEffect.DepthOfField, PhotoshootEffect.ChromaticAberration,
+            PhotoshootEffect.Grain, PhotoshootEffect.LensDistortion, PhotoshootEffect.Vignette
+        };
+
+        /// <summary>The ink and the paper of Ink bleed and Pencil (sRGB): black, blue and violet ink, and light on dark.</summary>
+        public static readonly string[] InkColorNames = { "Black", "Navy", "Violet", "Light on dark" };
+        private static readonly Color32[,] InkColorPairs =
+        {
+            { new Color32(0x1b, 0x1a, 0x1f, 255), new Color32(0xf3, 0xef, 0xe6, 255) },
+            { new Color32(0x1d, 0x35, 0x57, 255), new Color32(0xf1, 0xed, 0xe4, 255) },
+            { new Color32(0x6d, 0x28, 0xd9, 255), new Color32(0xf6, 0xf3, 0xfb, 255) },
+            { new Color32(0xf3, 0xef, 0xe6, 255), new Color32(0x17, 0x15, 0x1b, 255) },
+        };
+
         private readonly bool[] on = new bool[All.Length];
-        private readonly float[] amounts = Enumerable.Repeat(DefaultAmount, All.Length).ToArray();
+        private readonly float[] amounts = All.Select(DefaultAmountOf).ToArray();
         private int comicColors = DefaultComicColors;
         private float comicDotSize = DefaultComicDotSize;
+        private float inkThreshold = DefaultInkThreshold, inkGrain = DefaultInkGrain;
+        private float pencilOutline = DefaultPencilOutline, pencilDarkness = DefaultPencilDarkness;
+        private int inkColors, pencilColors;
+
+        /// <summary>An effect's amount until it is changed: the pencil's hatching starts lighter.</summary>
+        public static float DefaultAmountOf(PhotoshootEffect effect) => effect == PhotoshootEffect.Pencil ? DefaultPencilStrokes : DefaultAmount;
 
         public bool IsOn(PhotoshootEffect effect) => on[(int)effect];
         public float Amount(PhotoshootEffect effect) => amounts[(int)effect];
@@ -55,8 +85,33 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// <summary>The distance between dots, in pixels of an image <paramref name="height"/> high.</summary>
         public float ComicDotCell(float height) => height * Mathf.Lerp(1f / 260f, 1f / 36f, comicDotSize);
 
-        /// <summary>How strong the effect is in the shot: 0 while it is off. The comic is all or nothing.</summary>
-        public float Strength(PhotoshootEffect effect) => !on[(int)effect] ? 0f : effect == PhotoshootEffect.Halftone ? 1f : amounts[(int)effect];
+        /// <summary>How much of the picture turns to ink in Ink bleed (0.2 to 0.9), and its paper's grain (0 to 1).</summary>
+        public float InkThreshold { get => inkThreshold; set => inkThreshold = Mathf.Clamp(value, MinInkThreshold, MaxInkThreshold); }
+        public float InkGrain { get => inkGrain; set => inkGrain = Mathf.Clamp01(value); }
+
+        /// <summary>Pencil's outlines and darkness (0 to 1).</summary>
+        public float PencilOutline { get => pencilOutline; set => pencilOutline = Mathf.Clamp01(value); }
+        public float PencilDarkness { get => pencilDarkness; set => pencilDarkness = Mathf.Clamp01(value); }
+
+        /// <summary>The ink and paper of each (an index of <see cref="InkColorNames"/>).</summary>
+        public int InkColors { get => inkColors; set => inkColors = Mathf.Clamp(value, 0, InkColorNames.Length - 1); }
+        public int PencilColors { get => pencilColors; set => pencilColors = Mathf.Clamp(value, 0, InkColorNames.Length - 1); }
+
+        /// <summary>The ink and the paper of a pair of <see cref="InkColorNames"/>.</summary>
+        public static (Color32 ink, Color32 paper) InkColorPair(int index)
+        {
+            int i = Mathf.Clamp(index, 0, InkColorNames.Length - 1);
+            return (InkColorPairs[i, 0], InkColorPairs[i, 1]);
+        }
+
+        /// <summary>
+        /// How strong the effect is in the shot: 0 while it is off. The comic, Ink bleed and Pencil are all or nothing
+        /// (a bleed or hatching of 0 is still the look).
+        /// </summary>
+        public float Strength(PhotoshootEffect effect) => !on[(int)effect] ? 0f : AllOrNothing(effect) ? 1f : amounts[(int)effect];
+
+        private static bool AllOrNothing(PhotoshootEffect effect) =>
+            effect == PhotoshootEffect.Halftone || effect == PhotoshootEffect.InkBleed || effect == PhotoshootEffect.Pencil;
 
         public int Count => on.Count(value => value);
 
@@ -69,11 +124,17 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             for (int i = 0; i < on.Length; i++)
             {
                 on[i] = false;
-                amounts[i] = DefaultAmount;
+                amounts[i] = DefaultAmountOf(All[i]);
             }
             comicColors = DefaultComicColors;
             ComicDots = false;
             comicDotSize = DefaultComicDotSize;
+            inkThreshold = DefaultInkThreshold;
+            inkGrain = DefaultInkGrain;
+            inkColors = 0;
+            pencilOutline = DefaultPencilOutline;
+            pencilDarkness = DefaultPencilDarkness;
+            pencilColors = 0;
         }
 
         public static string Label(PhotoshootEffect effect)
@@ -85,6 +146,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 case PhotoshootEffect.DepthOfField: return "Depth of field";
                 case PhotoshootEffect.ChromaticAberration: return "Chromatic aberration";
                 case PhotoshootEffect.LensDistortion: return "Lens distortion";
+                case PhotoshootEffect.InkBleed: return "Ink bleed";
                 default: return effect.ToString();
             }
         }
@@ -100,6 +162,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 case PhotoshootEffect.ChromaticAberration: return "Colour fringes toward the edges, like a cheap lens.";
                 case PhotoshootEffect.Grain: return "Film grain.";
                 case PhotoshootEffect.LensDistortion: return "Bulges the picture like a wide lens.";
+                case PhotoshootEffect.InkBleed: return "The dark parts in ink soaked into paper, ragged at the edges, with paper fibres showing.";
+                case PhotoshootEffect.Pencil: return "A pencil drawing: the tones shaded with cross-hatched strokes and the edges drawn as lines.";
                 default: return "Darkens the edges of the picture; below zero, brightens them.";
             }
         }
@@ -115,7 +179,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private const string ShaderPath = "Packages/orbiters.toolkit/Editor/Photoshoot/PhotoshootEffects.shader";
         private const string DepthShaderName = "Hidden/Orbiters/PhotoshootDepthNormals";
         private const string DepthShaderPath = "Packages/orbiters.toolkit/Editor/Photoshoot/PhotoshootDepthNormals.shader";
-        private const int OcclusionPass = 0, ApplyOcclusionPass = 1, DepthOfFieldPass = 2, PrefilterPass = 3, DownPass = 4, UpPass = 5, FinalPass = 6;
+        private const int OcclusionPass = 0, ApplyOcclusionPass = 1, DepthOfFieldPass = 2, PrefilterPass = 3, DownPass = 4, UpPass = 5, FinalPass = 6,
+            InkRoughPass = 7, PencilGreyPass = 8, SoftenPass = 9, InkPass = 10, PencilPass = 11;
         // Avatar-scale distances, in metres.
         private const float OcclusionRadius = 0.11f, OcclusionBias = 0.012f;
         private static Material material;
@@ -179,7 +244,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
             int width = destination.width, height = destination.height;
             var temporaries = new List<RenderTexture>();
-            RenderTexture Temporary(int w, int h, RenderTextureFormat format = RenderTextureFormat.ARGB32)
+            RenderTexture Temporary(int w, int h, RenderTextureFormat format)
             {
                 var texture = RenderTexture.GetTemporary(Mathf.Max(1, w), Mathf.Max(1, h), 0, format,
                     format == RenderTextureFormat.ARGB32 ? RenderTextureReadWrite.Default : RenderTextureReadWrite.Linear);
@@ -206,7 +271,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     Graphics.Blit(current, occluded, effects, OcclusionPass);
                     effects.SetTexture("_AoTex", occluded);
                     effects.SetVector("_AoTex_TexelSize", new Vector4(1f / occluded.width, 1f / occluded.height, occluded.width, occluded.height));
-                    var next = Temporary(width, height);
+                    var next = Temporary(width, height, RenderTextureFormat.ARGB32);
                     Graphics.Blit(current, next, effects, ApplyOcclusionPass);
                     current = next;
                 }
@@ -216,10 +281,15 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 {
                     // The sharp band widens with the distance, like a lens: a full-body shot keeps the whole avatar sharp.
                     effects.SetVector("_Dof", new Vector4(focus, 0.12f + focus * 0.06f, 0.03f * blur, 0f));
-                    var next = Temporary(width, height);
+                    var next = Temporary(width, height, RenderTextureFormat.ARGB32);
                     Graphics.Blit(current, next, effects, DepthOfFieldPass);
                     current = next;
                 }
+
+                // The drawn looks, after the lens's blur and before its glow and the rest: the bloom then glows where the
+                // paper is bright, as on a lit drawing. Nothing of them is drawn while they are off.
+                if (settings.IsOn(PhotoshootEffect.InkBleed)) current = PhotoshootSketch.Draw(effects, current, width, height, settings, true, Temporary);
+                if (settings.IsOn(PhotoshootEffect.Pencil)) current = PhotoshootSketch.Draw(effects, current, width, height, settings, false, Temporary);
 
                 // The threshold first: the chain's first pass reads it.
                 float bloom = settings.Strength(PhotoshootEffect.Bloom);

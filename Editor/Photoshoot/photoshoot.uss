@@ -556,6 +556,38 @@
     margin-left: 0;
 }
 
+.ps-ink-tile {
+    width: 28px;
+    height: 20px;
+    margin-right: 6px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.14);
+    justify-content: center;
+    align-items: center;
+    cursor: link;
+}
+
+.ps-ink-tile--chosen {
+    border-width: 2px;
+    border-color: #00DA6D;
+}
+
+.ps-ink-tile__stroke {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    rotate: -18deg;
+}
+
+.ps-ink-colors {
+    padding-left: 10px;
+}
+
+.ps-ink-colors:disabled {
+    opacity: 0.35;
+}
+
 .ps-effect__slider {
     width: 118px;
     height: 20px;

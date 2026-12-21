@@ -56,6 +56,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         public int comicColors = PhotoshootEffectSettings.DefaultComicColors;
         public bool comicDots;
         public float comicDotSize = PhotoshootEffectSettings.DefaultComicDotSize;
+        public float inkThreshold = PhotoshootEffectSettings.DefaultInkThreshold;
+        public float inkGrain = PhotoshootEffectSettings.DefaultInkGrain;
+        public int inkColors;
+        public float pencilOutline = PhotoshootEffectSettings.DefaultPencilOutline;
+        public float pencilDarkness = PhotoshootEffectSettings.DefaultPencilDarkness;
+        public int pencilColors;
 
         /// <summary>Empty once the framing was adjusted by hand; else the preset it came from.</summary>
         public string framing = "";
@@ -121,6 +127,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             setup.comicColors = state.Effects.ComicColors;
             setup.comicDots = state.Effects.ComicDots;
             setup.comicDotSize = state.Effects.ComicDotSize;
+            setup.inkThreshold = state.Effects.InkThreshold;
+            setup.inkGrain = state.Effects.InkGrain;
+            setup.inkColors = state.Effects.InkColors;
+            setup.pencilOutline = state.Effects.PencilOutline;
+            setup.pencilDarkness = state.Effects.PencilDarkness;
+            setup.pencilColors = state.Effects.PencilColors;
             setup.framing = state.FramingPreset.HasValue ? state.FramingPreset.Value.ToString() : "";
             setup.zoom = state.Zoom;
             setup.placement = state.Placement;
@@ -199,6 +211,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             state.Effects.ComicColors = comicColors;
             state.Effects.ComicDots = comicDots;
             state.Effects.ComicDotSize = comicDotSize;
+            state.Effects.InkThreshold = inkThreshold;
+            state.Effects.InkGrain = inkGrain;
+            state.Effects.InkColors = inkColors;
+            state.Effects.PencilOutline = pencilOutline;
+            state.Effects.PencilDarkness = pencilDarkness;
+            state.Effects.PencilColors = pencilColors;
             state.FramingPreset = Enum.TryParse(framing, out PhotoshootService.FramingPreset preset) ? preset : (PhotoshootService.FramingPreset?)null;
             state.Zoom = Mathf.Clamp(zoom, PhotoshootState.MinZoom, PhotoshootState.MaxZoom);
             state.Placement = new Vector2(Mathf.Clamp(placement.x, -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement),

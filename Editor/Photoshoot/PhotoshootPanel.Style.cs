@@ -122,7 +122,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     break;
                 case EffectsTab:
                     grid.AddToClassList("ps-grid--effects");
-                    foreach (var effect in PhotoshootEffectSettings.All) grid.Add(EffectRow(effect));
+                    foreach (var effect in PhotoshootEffectSettings.Listed) grid.Add(EffectRow(effect));
                     break;
                 default:
                     BuildExpressionChips(grid);
@@ -147,12 +147,18 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             PhotoshootSlider slider = null;
             ToggleSwitch toggle = null;
             VisualElement dots = null;
+            var settingsRows = new List<VisualElement>();
             void Sync()
             {
                 bool on = settings.IsOn(effect);
                 row.EnableInClassList("ps-effect--on", on);
                 slider.SetEnabled(on);
                 dots?.SetEnabled(on);
+                foreach (var sub in settingsRows)
+                {
+                    sub.SetEnabled(on);
+                    sub.EnableInClassList("ps-effect--on", on);
+                }
                 // The comic is all or nothing: its slider sets how many tones its flat colours have.
                 value.text = comic ? settings.ComicColors + " colors" : Mathf.RoundToInt(settings.Amount(effect) * 100f) + "%";
             }
@@ -187,7 +193,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 });
             slider.AddToClassList("ps-effect__slider");
             slider.tooltip = comic ? "How many tones the flat colours have." : effect == PhotoshootEffect.Vignette
-                ? "Above zero the edges darken, below zero they brighten." : null;
+                ? "Above zero the edges darken, below zero they brighten." : effect == PhotoshootEffect.InkBleed
+                ? "How far the ink bleeds into the paper." : effect == PhotoshootEffect.Pencil
+                ? "Hatching shades with strokes; at zero the shading is smooth." : null;
             row.Add(slider);
             row.Add(value);
             if (comic)
@@ -199,8 +207,70 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     on => { settings.ComicDots = on; RenderKeepingFraming(); });
                 group.Add(dots);
             }
+            string Percent(float v) => Mathf.RoundToInt(v * 100f) + "%";
+            if (effect == PhotoshootEffect.InkBleed)
+            {
+                // Its other settings, dimmed while it is off (as N4N0 shows them).
+                settingsRows.Add(SliderRow("Ink", "More ink takes in lighter parts too.", PhotoshootEffectSettings.MinInkThreshold,
+                    PhotoshootEffectSettings.MaxInkThreshold, settings.InkThreshold, false, Percent,
+                    value => { settings.InkThreshold = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(SliderRow("Paper grain", null, 0f, 1f, settings.InkGrain, false, Percent,
+                    value => { settings.InkGrain = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(InkColorsRow(() => settings.InkColors, value => settings.InkColors = value));
+            }
+            else if (effect == PhotoshootEffect.Pencil)
+            {
+                settingsRows.Add(SliderRow("Outlines", null, 0f, 1f, settings.PencilOutline, false, Percent,
+                    value => { settings.PencilOutline = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(SliderRow("Darkness", null, 0f, 1f, settings.PencilDarkness, false, Percent,
+                    value => { settings.PencilDarkness = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(InkColorsRow(() => settings.PencilColors, value => settings.PencilColors = value));
+            }
+            foreach (var sub in settingsRows) group.Add(sub);
             Sync();
             return group;
+        }
+
+        // The ink and paper of Ink bleed or Pencil: a tile of each pair (its paper with a stroke of its ink), the chosen one
+        // ringed, its name beside them.
+        private VisualElement InkColorsRow(Func<int> chosen, Action<int> choose)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("ps-effect");
+            row.AddToClassList("ps-effect--sub");
+            row.AddToClassList("ps-ink-colors");
+            var name = new Label();
+            name.AddToClassList("ps-effect__name");
+            var tiles = new List<VisualElement>();
+            void Sync()
+            {
+                for (int i = 0; i < tiles.Count; i++) tiles[i].EnableInClassList("ps-ink-tile--chosen", i == chosen());
+                name.text = PhotoshootEffectSettings.InkColorNames[chosen()];
+            }
+            for (int i = 0; i < PhotoshootEffectSettings.InkColorNames.Length; i++)
+            {
+                int index = i;
+                var (ink, paper) = PhotoshootEffectSettings.InkColorPair(i);
+                var tile = new VisualElement { tooltip = PhotoshootEffectSettings.InkColorNames[i] };
+                tile.AddToClassList("ps-ink-tile");
+                tile.style.backgroundColor = (Color)paper;
+                var stroke = new VisualElement();
+                stroke.AddToClassList("ps-ink-tile__stroke");
+                stroke.style.backgroundColor = (Color)ink;
+                tile.Add(stroke);
+                tile.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (evt.button != 0 || index == chosen()) return;
+                    choose(index);
+                    Sync();
+                    RenderKeepingFraming();
+                });
+                tiles.Add(tile);
+                row.Add(tile);
+            }
+            row.Add(name);
+            Sync();
+            return row;
         }
 
         // A labelled slider row, with its own switch when <paramref name="switched"/> is given.
