@@ -1,8 +1,9 @@
 # Orbiters Toolkit
 
-## Unreleased
+## 0.5.28 — 2026-12-21
 
 - Two new looks in the photoshoot's Effects, after Comic halftone: **Ink bleed** turns the shot's dark parts into ink soaked into paper, ragged at the edges, with the paper's fibres showing (Bleed, Ink, Paper grain); **Pencil** shades the tones with cross-hatched strokes and draws the edges as lines (Hatching, Outlines, Darkness). Each has four ink and paper pairs: black, navy or violet ink, or light lines on dark paper. They scale with the shot, so the live preview and a 4K capture look alike, and they are saved with the photoshoot's setup and sent to N4N0's photoshoot. N4N0's photo editor draws the same looks from the same settings. Nothing of them is drawn while they are off.
+- The live banner preview no longer shimmers where the panel shows it smaller (fine hatching, halftone dots); captured pictures are unchanged.
 - `PhotoshootEffectSettings.Listed` gives the order the panel shows the effects in; `PhotoshootEffectSettings.DefaultAmountOf` an effect's starting amount.
 - The two looks port the maths of React Bits' SVG Filter Pack (MIT + Commons Clause); its notice is in `Runtime/Photoshoot/THIRD_PARTY_NOTICES.md`.
 

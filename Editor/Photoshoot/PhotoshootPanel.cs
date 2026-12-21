@@ -88,6 +88,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private SegmentedControl sideControl;
         private Texture effectPreviewSource;
         private Texture2D effectPreview;
+        // The live banner as the panel shows it: a copy with mipmaps, so the 1600-wide shot shrunk to the panel does not
+        // shimmer (fine hatching, halftone dots). Only what is shown: the service's own textures and the captures are
+        // untouched. (The thumbnail is left as it is: N4N0's remote rendering draws into it without the panel.)
+        private RenderTexture bannerShown;
         private Button backButton;
         private ScrubDial zoomDial, lookDial;
         private OrbitSphere orbit;
@@ -115,6 +119,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 if (effectPreview != null) UnityEngine.Object.DestroyImmediate(effectPreview);
                 effectPreview = null;
                 effectPreviewSource = null;
+                ReleaseShown(ref bannerShown);
             });
             var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(StyleSheetPath);
             if (sheet) styleSheets.Add(sheet);
@@ -458,9 +463,40 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
             // The views share the thumbnail's render target: the host's thumbnail keeps its last live image meanwhile.
             if (state.RefSheetOpen) return;
-            if (bannerImage != null) { bannerImage.image = DisplayTexture(PhotoshootService.ShotKind.Banner); bannerImage.MarkDirtyRepaint(); }
+            if (bannerImage != null) { bannerImage.image = Shown(DisplayTexture(PhotoshootService.ShotKind.Banner), ref bannerShown); bannerImage.MarkDirtyRepaint(); }
             if (thumbnailImage != null) { thumbnailImage.image = DisplayTexture(PhotoshootService.ShotKind.Thumbnail); thumbnailImage.MarkDirtyRepaint(); }
             options.ThumbnailPreview?.Invoke(DisplayTexture(PhotoshootService.ShotKind.Thumbnail));
+        }
+
+        /// <summary>A live preview (a render texture) copied into <paramref name="shown"/>, a texture of its size with
+        /// mipmaps and trilinear filtering, for the panel to show smaller without shimmering; anything else as it is.</summary>
+        internal static Texture Shown(Texture texture, ref RenderTexture shown)
+        {
+            if (!(texture is RenderTexture live) || !live.IsCreated()) return texture;
+            if (shown == null || shown.width != live.width || shown.height != live.height)
+            {
+                ReleaseShown(ref shown);
+                shown = new RenderTexture(live.width, live.height, 0, RenderTextureFormat.ARGB32)
+                {
+                    useMipMap = true,
+                    autoGenerateMips = true,
+                    filterMode = FilterMode.Trilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave,
+                    name = "Orbiters Photoshoot shown preview"
+                };
+                shown.Create();
+            }
+            Graphics.Blit(live, shown);
+            return shown;
+        }
+
+        private static void ReleaseShown(ref RenderTexture shown)
+        {
+            if (shown == null) return;
+            shown.Release();
+            UnityEngine.Object.DestroyImmediate(shown);
+            shown = null;
         }
 
         private void RepaintPreview()
