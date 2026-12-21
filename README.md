@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.27 — 2026-12-21
+
+- Fixed: with a VRChat SDK older than 3.10.3 the Toolkit did not compile (“VRCRaycast could not be found” in AvatarGunInstaller.cs), which stopped every Orbiters tool in the project. It compiles there again.
+
 ## 0.5.26 — 2026-12-17
 
 - New bridge for face tracking tools (`AvatarFaceTracking`): MCB replaces face tracking made for the previous body through My Avatar in one click, or opens its card when it needs the person's say, without depending on My Avatar.

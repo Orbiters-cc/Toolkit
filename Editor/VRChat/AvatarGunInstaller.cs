@@ -134,6 +134,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             muzzle.localPosition = MuzzlePoint;
             var end = Child(muzzle, "Hit");
             end.localPosition = Vector3.forward * Range;
+#if ORBITERS_VRCSDK_3_10_3_OR_NEWER
             var ray = muzzle.gameObject.AddComponent<VRCRaycast>();
             // Version 1.1 also meets remote players' colliders (VRChat makes them triggers) and the local player's.
             ray.Version = VRCRaycast.RaycastComponentVersion.Version_1_1;
@@ -142,6 +143,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             ray.ResultTransform = end; ray.ApplyRotation = false;
             // A miss leaves the end at full range: the beam shows the whole ray, and its sender meets nobody there.
             ray.BehaviorOnMiss = VRCRaycast.MissBehavior.SnapToEnd;
+#else
+            // The ray component came with VRChat SDK 3.10.3: an older SDK places a gun from the gallery, it can't build its prefab.
+            if (muzzle != null) throw new NotSupportedException("The avatar gun's prefab is built with VRChat SDK 3.10.3 or newer.");
+#endif
             var sender = end.gameObject.AddComponent<VRCContactSender>();
             sender.shapeType = ContactBase.ShapeType.Sphere; sender.radius = SenderRadius;
             Shot(sender);
