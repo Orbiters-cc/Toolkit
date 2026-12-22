@@ -588,6 +588,12 @@
     opacity: 0.35;
 }
 
+.ps-effect__choice {
+    width: 130px;
+    margin: 0;
+    flex-shrink: 0;
+}
+
 .ps-effect__slider {
     width: 118px;
     height: 20px;

@@ -1,14 +1,20 @@
 // The photoshoot's depth pass for its effects: every object of the stage drawn with this shader (a replacement render)
 // writes its view-space normal (rgb) and its distance in front of the camera in metres (a). Both sides are drawn, so
-// hair cards and thin clothes count; their alpha cutouts don't.
+// hair cards and thin clothes count (their alpha cutouts don't), but where the avatar's own material says which side it
+// shows (_Cull, as lilToon, Poiyomi and most avatar shaders name it): a face the picture does not show casts nothing.
 Shader "Hidden/Orbiters/PhotoshootDepthNormals"
 {
+    Properties
+    {
+        [HideInInspector] _Cull ("", Float) = 0
+    }
+
     SubShader
     {
         Tags { "RenderType" = "Opaque" }
         Pass
         {
-            Cull Off
+            Cull [_Cull]
             ZWrite On
             ZTest LEqual
 
@@ -35,7 +41,9 @@ Shader "Hidden/Orbiters/PhotoshootDepthNormals"
 
             float4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
-                float3 n = normalize(i.normal) * (facing > 0 ? 1.0 : -1.0);
+                // A mesh without normals gives none: its shape is read from the depth instead.
+                float len = length(i.normal);
+                float3 n = len > 1e-4 ? i.normal / len * (facing > 0 ? 1.0 : -1.0) : 0;
                 return float4(n, i.depth);
             }
             ENDCG

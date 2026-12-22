@@ -26,7 +26,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string Error;
         }
 
-        internal static FrameResult RenderFrame(PhotoshootState state, GameObject avatarRoot, ulong seq, int width, int height, bool interactive, bool refit, bool forceBlendshapes)
+        internal static FrameResult RenderFrame(PhotoshootState state, GameObject avatarRoot, ulong seq, int width, int height, bool interactive, bool refit, bool forceBlendshapes, bool raw = false)
         {
             var size = new Vector2Int(width, height);
             Texture source;
@@ -64,9 +64,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             var shotColors = !interactive && !state.RefSheetOpen ? PhotoshootFrames.ExtractShotColors(source) : new List<float[]>();
             float[] textBounds = null;
             byte[] encoded;
-            string format = interactive ? "jpg" : "png";
+            string format = raw ? PhotoshootRemoteProtocol.RawPixels : interactive ? "jpg" : "png";
 
-            var read = PhotoshootFrames.ReadTexture2D(source, width, height);
+            var read = PhotoshootFrames.ReadTexture2D(source, width, height, upload: false);
             try
             {
                 if (!state.RefSheetOpen && state.Text != null && !state.Text.IsEmpty)
@@ -85,7 +85,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                         }
                     }
                 }
-                encoded = interactive ? read.EncodeToJPG(88) : read.EncodeToPNG();
+                encoded = raw ? PhotoshootFrames.RawRows(read) : interactive ? read.EncodeToJPG(88) : read.EncodeToPNG();
             }
             finally
             {
@@ -108,6 +108,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     state = PhotoshootRemoteProtocol.StateDto.From(state),
                     placementPerFrame = new[] { perFrame.x, perFrame.y },
                     refSheetLiftPerView = liftPerView,
+                    focus = state.Effects.Strength(PhotoshootEffect.DepthOfField) > 0f && !state.RefSheetOpen ? state.FocusDistance : 0f,
                     textBounds = textBounds,
                     shotColors = shotColors,
                     unsettled = unsettled,

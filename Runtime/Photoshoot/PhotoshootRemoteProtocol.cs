@@ -17,6 +17,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         internal const uint Magic = 0x3153504Fu;
         internal const byte Version = 1;
         internal const int MaxPayloadBytes = 32 * 1024 * 1024;
+        /// <summary>A frame's format when it is not encoded: RGBA, 8 bits each, the top row first. Encoding and decoding a picture
+        /// for the same computer was most of its time (batch 1233).</summary>
+        internal const string RawPixels = "rgba8";
+        internal static bool Raw(string pixels) => string.Equals(pixels, RawPixels, StringComparison.OrdinalIgnoreCase);
 
         internal enum FrameType : byte
         {
@@ -188,6 +192,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public bool interactive;
             public bool refit;
             public bool forceBlendshapes;
+            /// <summary><see cref="RawPixels"/>: the picture as it is, not encoded (an N4N0 that says nothing gets JPG and PNG).</summary>
+            public string pixels = "";
             public StateDto state;
         }
 
@@ -197,6 +203,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public string preset = "";
             public int width = 512;
             public int height = 384;
+            public string pixels = "";
         }
 
         internal sealed class SeqPayload
@@ -209,6 +216,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public ulong seq;
             public int width = 512;
             public int height = 384;
+            public string pixels = "";
         }
 
         internal sealed class PathPayload
@@ -311,6 +319,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public StateDto state;
             public float[] placementPerFrame;
             public float refSheetLiftPerView;
+            /// <summary>How far from the camera the depth of field is sharp, in metres (0 while it is off).</summary>
+            public float focus;
             public float[] textBounds;
             public List<float[]> shotColors = new List<float[]>();
             public bool unsettled;
@@ -381,6 +391,34 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public float amount = PhotoshootEffectSettings.DefaultAmount;
         }
 
+        internal sealed class DepthOfFieldDto
+        {
+            public int focus;
+            public float[] point = { 0.5f, 0.5f };
+            public float distance = PhotoshootEffectSettings.DefaultFocusDistance;
+            public int shape = (int)PhotoshootLens.Round;
+            public float near = 1f;
+            public float far = 1f;
+            public float bokeh = PhotoshootEffectSettings.DefaultAmount;
+
+            internal static DepthOfFieldDto From(PhotoshootEffectSettings s) => new DepthOfFieldDto
+            {
+                focus = (int)s.Focus, point = new[] { s.FocusPoint.x, s.FocusPoint.y }, distance = s.FocusDistance, shape = (int)s.Lens,
+                near = s.ForegroundBlur, far = s.BackgroundBlur, bokeh = s.Bokeh,
+            };
+
+            internal void ApplyTo(PhotoshootEffectSettings s)
+            {
+                if (Enum.IsDefined(typeof(PhotoshootFocus), focus)) s.Focus = (PhotoshootFocus)focus;
+                if (point != null && point.Length == 2) s.FocusPoint = new Vector2(point[0], point[1]);
+                s.FocusDistance = distance;
+                if (Enum.IsDefined(typeof(PhotoshootLens), shape)) s.Lens = (PhotoshootLens)shape;
+                s.ForegroundBlur = near;
+                s.BackgroundBlur = far;
+                s.Bokeh = bokeh;
+            }
+        }
+
         internal sealed class EffectsDto
         {
             public EffectValueDto bloom = new EffectValueDto();
@@ -403,6 +441,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public float pencilOutline = PhotoshootEffectSettings.DefaultPencilOutline;
             public float pencilDarkness = PhotoshootEffectSettings.DefaultPencilDarkness;
             public int pencilColors;
+            /// <summary>The depth of field's focus and lens. None from an N4N0 that does not know them: they stay as they are.</summary>
+            public DepthOfFieldDto lens;
 
             internal static EffectsDto From(PhotoshootEffectSettings s) => new EffectsDto
             {
@@ -425,6 +465,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 pencilOutline = s.PencilOutline,
                 pencilDarkness = s.PencilDarkness,
                 pencilColors = s.PencilColors,
+                lens = DepthOfFieldDto.From(s),
             };
 
             internal void ApplyTo(PhotoshootEffectSettings s)
@@ -448,6 +489,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 s.PencilOutline = pencilOutline;
                 s.PencilDarkness = pencilDarkness;
                 s.PencilColors = pencilColors;
+                lens?.ApplyTo(s);
             }
 
             private static void ApplyOne(PhotoshootEffectSettings s, PhotoshootEffect e, EffectValueDto v)

@@ -193,6 +193,9 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
         internal bool HasPreviewTexture(PhotoshootService.ShotKind shotKind) => previewSession?.GetPreviewTexture(shotKind) != null;
 
+        /// <summary>How far from the camera the depth of field was sharp in the last preview, in metres.</summary>
+        internal float FocusDistance => previewSession?.LensFocus ?? 0f;
+
         internal Texture GetPreviewTexture(PhotoshootService.ShotKind shotKind) => previewSession?.GetPreviewTexture(shotKind);
 
         internal void RenderPreview(GameObject avatarRoot, PhotoshootService.ShotKind shotKind, Vector2Int size, bool forceFaceBlendshapeApply)

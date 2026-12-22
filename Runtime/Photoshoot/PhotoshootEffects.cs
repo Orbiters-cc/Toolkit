@@ -20,6 +20,28 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         Pencil
     }
 
+    /// <summary>What the depth of field keeps sharp.</summary>
+    public enum PhotoshootFocus
+    {
+        /// <summary>The avatar's view point (its VRChat avatar descriptor), wherever it goes.</summary>
+        Eyes,
+        /// <summary>What lies under a point of the picture.</summary>
+        Point,
+        /// <summary>What lies at a distance from the camera.</summary>
+        Distance
+    }
+
+    /// <summary>What a point out of focus becomes: a soft glow, or the lens's opening (the shapes of N4N0's 3D captures).</summary>
+    public enum PhotoshootLens
+    {
+        Gaussian,
+        Round,
+        Hexagon,
+        Pentagon,
+        Octagon,
+        Star
+    }
+
     /// <summary>
     /// Which effects are on and how strong each one is (1 is the usual strength; some go further, the vignette below
     /// zero), the comic's tones and dots, and the settings of Ink bleed and Pencil (their amounts are the bleed and the
@@ -59,6 +81,20 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private float inkThreshold = DefaultInkThreshold, inkGrain = DefaultInkGrain;
         private float pencilOutline = DefaultPencilOutline, pencilDarkness = DefaultPencilDarkness;
         private int inkColors, pencilColors;
+        private Vector2 focusPoint = new Vector2(0.5f, 0.5f);
+        private float focusDistance = DefaultFocusDistance, foregroundBlur = 1f, backgroundBlur = 1f, bokeh = DefaultAmount;
+        public const float DefaultFocusDistance = 2f, MinFocusDistance = 0.1f, MaxFocusDistance = 50f;
+
+        /// <summary>The depth of field's focus, and where it is for <see cref="PhotoshootFocus.Point"/> (shares of the picture from
+        /// its top left) and <see cref="PhotoshootFocus.Distance"/> (metres). Its amount is the lens's aperture.</summary>
+        public PhotoshootFocus Focus { get; set; }
+        public Vector2 FocusPoint { get => focusPoint; set => focusPoint = new Vector2(Mathf.Clamp01(value.x), Mathf.Clamp01(value.y)); }
+        public float FocusDistance { get => focusDistance; set => focusDistance = Mathf.Clamp(value, MinFocusDistance, MaxFocusDistance); }
+        public PhotoshootLens Lens { get; set; } = PhotoshootLens.Round;
+        /// <summary>How much of the blur shows before the focus and behind it, and how much bright points outweigh the rest (0 to 1).</summary>
+        public float ForegroundBlur { get => foregroundBlur; set => foregroundBlur = Mathf.Clamp01(value); }
+        public float BackgroundBlur { get => backgroundBlur; set => backgroundBlur = Mathf.Clamp01(value); }
+        public float Bokeh { get => bokeh; set => bokeh = Mathf.Clamp01(value); }
 
         /// <summary>An effect's amount until it is changed: the pencil's hatching starts lighter.</summary>
         public static float DefaultAmountOf(PhotoshootEffect effect) => effect == PhotoshootEffect.Pencil ? DefaultPencilStrokes : DefaultAmount;
@@ -135,6 +171,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             pencilOutline = DefaultPencilOutline;
             pencilDarkness = DefaultPencilDarkness;
             pencilColors = 0;
+            Focus = PhotoshootFocus.Eyes;
+            focusPoint = new Vector2(0.5f, 0.5f);
+            focusDistance = DefaultFocusDistance;
+            Lens = PhotoshootLens.Round;
+            foregroundBlur = backgroundBlur = 1f;
+            bokeh = DefaultAmount;
         }
 
         public static string Label(PhotoshootEffect effect)
@@ -158,7 +200,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 case PhotoshootEffect.Bloom: return "Bright parts glow.";
                 case PhotoshootEffect.Halftone: return "Flat colours in a few tones and ink outlines, like a comic page. Dots add a print screen.";
                 case PhotoshootEffect.AmbientOcclusion: return "Soft shadows where surfaces meet: folds, creases, under the arms.";
-                case PhotoshootEffect.DepthOfField: return "Sharp at the avatar's view point (its VRChat avatar descriptor), blurred before and behind it.";
+                case PhotoshootEffect.DepthOfField: return "Sharp at the focus (the avatar's eyes, a point of the picture or a distance), blurred before and behind it as a lens does.";
                 case PhotoshootEffect.ChromaticAberration: return "Colour fringes toward the edges, like a cheap lens.";
                 case PhotoshootEffect.Grain: return "Film grain.";
                 case PhotoshootEffect.LensDistortion: return "Bulges the picture like a wide lens.";
@@ -180,9 +222,16 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private const string DepthShaderName = "Hidden/Orbiters/PhotoshootDepthNormals";
         private const string DepthShaderPath = "Packages/orbiters.toolkit/Editor/Photoshoot/PhotoshootDepthNormals.shader";
         private const int OcclusionPass = 0, ApplyOcclusionPass = 1, DepthOfFieldPass = 2, PrefilterPass = 3, DownPass = 4, UpPass = 5, FinalPass = 6,
-            InkRoughPass = 7, PencilGreyPass = 8, SoftenPass = 9, InkPass = 10, PencilPass = 11;
+            InkRoughPass = 7, PencilGreyPass = 8, SoftenPass = 9, InkPass = 10, PencilPass = 11,
+            BlursPass = 12, BehindPass = 13, BeforePass = 14, ReachPass = 15, ReachAroundPass = 16, GatherBehindPass = 17, GatherBeforePass = 18, HiddenPass = 19;
         // Avatar-scale distances, in metres.
         private const float OcclusionRadius = 0.11f, OcclusionBias = 0.012f;
+        // The lens: its opening at full strength in metres, for an avatar this far from the camera (closer or farther it opens in
+        // proportion, so a small avatar is blurred as a large one); the largest blur, as a share of the picture's height.
+        private const float Aperture = 0.2f, ApertureAt = 2.5f, LargestRadius = 0.06f, LargestRadiusEver = 0.1f;
+        private const int LensPoints = 256;
+        private static readonly Vector4[] lensPoints = new Vector4[LensPoints];
+        private static PhotoshootLens? lensOfPoints;
         private static Material material;
         private static Shader depthShader;
 
@@ -230,10 +279,11 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         }
 
         /// <param name="source">The shot as rendered, resolved (not multisampled).</param>
-        /// <param name="focus">How far in front of the camera the depth of field is sharp, in metres.</param>
+        /// <param name="focus">How far in front of the camera the avatar sees from, in metres: the comic draws what is there, and the
+        /// depth of field is sharp there unless <paramref name="lensFocus"/> says otherwise (<see cref="LensFocus"/>).</param>
         /// <param name="frame">Effects of the whole picture (lens distortion, chromatic aberration, vignette): off on a ref sheet's views.</param>
         internal static void Apply(Texture source, RenderTexture destination, RenderTexture depth, Camera camera, float focus,
-            PhotoshootEffectSettings settings, bool frame)
+            PhotoshootEffectSettings settings, bool frame, float lensFocus = 0f)
         {
             var effects = Material();
             if (effects == null)
@@ -279,11 +329,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 float blur = settings.Strength(PhotoshootEffect.DepthOfField);
                 if (blur > 0f && depth != null)
                 {
-                    // The sharp band widens with the distance, like a lens: a full-body shot keeps the whole avatar sharp.
-                    effects.SetVector("_Dof", new Vector4(focus, 0.12f + focus * 0.06f, 0.03f * blur, 0f));
-                    var next = Temporary(width, height, RenderTextureFormat.ARGB32);
-                    Graphics.Blit(current, next, effects, DepthOfFieldPass);
-                    current = next;
+                    current = DepthOfField(effects, current, width, height, tangent, lensFocus > 0f ? lensFocus : focus, blur, settings, temporaries, Temporary);
                 }
 
                 // The drawn looks, after the lens's blur and before its glow and the rest: the bloom then glows where the
@@ -316,6 +362,139 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
         }
 
+        /// <summary>
+        /// How far in front of the camera the depth of field is sharp: at the avatar's view point, at the distance set, or at what
+        /// the depth pass drew under the point set (as far as it goes where nothing is).
+        /// </summary>
+        /// <param name="picture">False for a ref sheet's views: a point of the thumbnail means nothing in them.</param>
+        internal static float LensFocus(PhotoshootEffectSettings settings, RenderTexture depth, float eyes, bool picture)
+        {
+            if (settings.Focus == PhotoshootFocus.Distance) return settings.FocusDistance;
+            if (settings.Focus != PhotoshootFocus.Point || depth == null || !picture) return eyes;
+            // Through a blit: where a part of a render texture is read from (its top or its bottom) depends on the graphics API.
+            var previous = RenderTexture.active;
+            var filter = depth.filterMode;
+            var pixel = RenderTexture.GetTemporary(1, 1, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            var one = new Texture2D(1, 1, TextureFormat.RGBAFloat, false, true) { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                depth.filterMode = FilterMode.Point;
+                Graphics.Blit(depth, pixel, Vector2.zero, new Vector2(Mathf.Clamp(settings.FocusPoint.x, 0.001f, 0.999f), Mathf.Clamp(1f - settings.FocusPoint.y, 0.001f, 0.999f)));
+                RenderTexture.active = pixel;
+                one.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false);
+                float there = one.GetPixel(0, 0).a;
+                return there > 0f ? there : PhotoshootEffectSettings.MaxFocusDistance;
+            }
+            finally
+            {
+                depth.filterMode = filter;
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(pixel);
+                UnityEngine.Object.DestroyImmediate(one);
+            }
+        }
+
+        // What is behind the focus and what is before it, each at half the size with coarser copies, through the lens, then together
+        // over the sharp picture.
+        private static RenderTexture DepthOfField(Material effects, Texture source, int width, int height, float tangent, float focus, float amount,
+            PhotoshootEffectSettings settings, List<RenderTexture> temporaries, Func<int, int, RenderTextureFormat, RenderTexture> temporary)
+        {
+            int w = Mathf.Max(1, width / 2), h = Mathf.Max(1, height / 2);
+            RenderTexture Coarser(int pass)
+            {
+                var texture = RenderTexture.GetTemporary(new RenderTextureDescriptor(w, h, RenderTextureFormat.ARGBHalf, 0) { useMipMap = true, autoGenerateMips = false, sRGB = false });
+                texture.filterMode = FilterMode.Trilinear;
+                texture.wrapMode = TextureWrapMode.Clamp;
+                temporaries.Add(texture);
+                Graphics.Blit(source, texture, effects, pass);
+                texture.GenerateMips();
+                return texture;
+            }
+            RenderTexture Drawn(int tw, int th, RenderTextureFormat format, int pass)
+            {
+                var texture = temporary(tw, th, format);
+                texture.wrapMode = TextureWrapMode.Clamp;
+                Graphics.Blit(source, texture, effects, pass);
+                return texture;
+            }
+
+            // The radius of the blur for a point at a depth: half the opening, seen through the lens (thin lens), a share of the height.
+            float scale = 0.5f * Aperture * amount / ApertureAt / (2f * Mathf.Max(tangent, 1e-4f));
+            float largest = Mathf.Min(LargestRadius * Mathf.Max(1f, amount), LargestRadiusEver);
+            // Fewer points where the largest blur is small: they stay about as close.
+            float across = largest * h;
+            int points = Mathf.Clamp(Mathf.CeilToInt(Mathf.PI * across * across / 9f), 48, LensPoints);
+            SetLens(effects, settings.Lens, points);
+            effects.SetVector("_DofLens", new Vector4(scale, largest, settings.ForegroundBlur, settings.BackgroundBlur));
+            // Sharp around the focus too: a head has a depth, and a full-body shot keeps the whole avatar.
+            effects.SetVector("_DofFocus", new Vector4(focus, 0.03f + 0.06f / Mathf.Max(focus, 0.3f), settings.Bokeh, points));
+
+            var blurs = Coarser(BlursPass);
+            effects.SetTexture("_DofBlurs", blurs);
+            effects.SetVector("_DofBlurs_TexelSize", new Vector4(1f / w, 1f / h, w, h));
+            effects.SetTexture("_DofBehind", Coarser(BehindPass));
+            effects.SetTexture("_DofBefore", Coarser(BeforePass));
+            effects.SetTexture("_DofHidden", Coarser(HiddenPass));
+            int rw = Mathf.Max(1, w / 8), rh = Mathf.Max(1, h / 8);
+            effects.SetVector("_DofReach_TexelSize", new Vector4(1f / rw, 1f / rh, rw, rh));
+            var reach = Drawn(rw, rh, RenderTextureFormat.ARGBHalf, ReachPass);
+            effects.SetTexture("_DofReach", reach);
+            effects.SetTexture("_DofReach", Drawn(rw, rh, RenderTextureFormat.ARGBHalf, ReachAroundPass));
+            var behind = Drawn(w, h, RenderTextureFormat.ARGBHalf, GatherBehindPass);
+            var before = Drawn(w, h, RenderTextureFormat.ARGBHalf, GatherBeforePass);
+            effects.SetTexture("_DofBehind", behind);
+            effects.SetTexture("_DofBefore", before);
+            return Drawn(width, height, RenderTextureFormat.ARGB32, DepthOfFieldPass);
+        }
+
+        // Points spread evenly over the lens's opening (a sunflower's spiral, pulled in where the shape is narrower than its
+        // circle), the same for every pixel: x and y (y up), the share of the way to the edge, the weight (their mean is 1).
+        private static void SetLens(Material effects, PhotoshootLens lens, int points)
+        {
+            if (lensOfPoints != lens || lensPointCount != points)
+            {
+                float total = 0f;
+                for (int i = 0; i < points; i++)
+                {
+                    float t = Mathf.Sqrt((i + 0.5f) / points), angle = i * 2.39996323f;
+                    float edge = LensEdge(lens, angle);
+                    // As many points fall in a narrow direction as in a wide one: each stands for its own area. The gaussian falls off
+                    // to a tenth at the edge.
+                    float weight = lens == PhotoshootLens.Gaussian ? Mathf.Exp(-2.3f * t * t) : edge * edge;
+                    lensPoints[i] = new Vector4(Mathf.Sin(angle) * t * edge, Mathf.Cos(angle) * t * edge, t, weight);
+                    total += weight;
+                }
+                for (int i = 0; i < points; i++) lensPoints[i].w *= points / total;
+                for (int i = points; i < LensPoints; i++) lensPoints[i] = Vector4.zero;
+                (lensOfPoints, lensPointCount) = (lens, points);
+            }
+            effects.SetVectorArray("_DofTaps", lensPoints);
+        }
+
+        private static int lensPointCount;
+
+        /// <summary>How far the edge of the opening is, for one whose corners are at 1, in a direction (radians clockwise from
+        /// straight up): N4N0's shapes for its 3D captures (orbiters-reconstruct's dof.rs), a pentagon's corner and a hexagon's side up.</summary>
+        internal static float LensEdge(PhotoshootLens lens, float angle)
+        {
+            int corners;
+            float turn = 0f, inner = 1f;
+            switch (lens)
+            {
+                case PhotoshootLens.Hexagon: corners = 6; turn = Mathf.PI / 6f; break;
+                case PhotoshootLens.Pentagon: corners = 5; break;
+                case PhotoshootLens.Octagon: corners = 8; turn = Mathf.PI / 8f; break;
+                case PhotoshootLens.Star: corners = 10; inner = 0.45f; break;
+                default: return 1f;
+            }
+            float step = 2f * Mathf.PI / corners;
+            float a = Mathf.Repeat(angle - turn, 2f * Mathf.PI);
+            int k = Mathf.FloorToInt(a / step);
+            float along = a - k * step;
+            float r0 = k % 2 == 1 ? inner : 1f, r1 = k % 2 == 1 ? 1f : inner;
+            return r0 * r1 * Mathf.Sin(step) / (r0 * Mathf.Sin(along) + r1 * Mathf.Sin(step - along));
+        }
+
         // Bright parts, then a chain of half-size copies blurred down and added back up: a wide, soft glow.
         private static RenderTexture Bloom(Material effects, Texture source, int width, int height, Func<int, int, RenderTextureFormat, RenderTexture> temporary, out int count)
         {
@@ -345,6 +524,23 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             texture.Release();
             UnityEngine.Object.DestroyImmediate(texture);
             texture = null;
+        }
+
+        private static bool prepared;
+
+        /// <summary>Has the graphics driver take in every pass of the effects now, on a few pixels: the first use of each effect made the
+        /// picture wait for it (up to 140 ms measured in the studio player). Once a session.</summary>
+        public static void Prepare()
+        {
+            if (prepared) return;
+            prepared = true;
+            var effects = Material();
+            if (effects == null) return;
+            var active = RenderTexture.active;
+            var pixels = RenderTexture.GetTemporary(8, 8, 0, RenderTextureFormat.ARGBHalf);
+            for (int pass = 0; pass < effects.passCount; pass++) Graphics.Blit(Texture2D.blackTexture, pixels, effects, pass);
+            RenderTexture.active = active;
+            RenderTexture.ReleaseTemporary(pixels);
         }
 
         private static Material Material()

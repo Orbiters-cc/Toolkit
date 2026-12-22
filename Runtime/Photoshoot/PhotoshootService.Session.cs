@@ -77,6 +77,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             public Texture PreviewTexture => GetPreviewTexture(lastPreviewShotKind);
             public bool IsOpen => scene.IsValid();
             public FrameInfo LastFrame { get; private set; }
+            /// <summary>How far from the camera the last shot with effects was sharp, in metres.</summary>
+            public float LensFocus { get; private set; }
             /// <summary>
             /// Set by a render that posed the copy or changed its expression. A camera render right after moving bones can
             /// still draw some skinned meshes (hair, accessories) from the previous frame's skinning until the editor has
@@ -790,8 +792,10 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     try
                     {
                         Graphics.Blit(target.sceneRenderTexture, resolved);
-                        PhotoshootEffects.Apply(resolved, target.gradedRenderTexture, request.effects.NeedsDepth ? target.depthTexture : null, camera,
-                            FocusDistance(), request.effects, request.frameEffects);
+                        var depth = request.effects.NeedsDepth ? target.depthTexture : null;
+                        float eyes = FocusDistance();
+                        LensFocus = PhotoshootEffects.LensFocus(request.effects, depth, eyes, request.frameEffects);
+                        PhotoshootEffects.Apply(resolved, target.gradedRenderTexture, depth, camera, eyes, request.effects, request.frameEffects, LensFocus);
                     }
                     finally
                     {

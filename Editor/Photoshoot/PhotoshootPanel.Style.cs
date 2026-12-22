@@ -226,9 +226,58 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     value => { settings.PencilDarkness = value; RenderKeepingFraming(); }, "ps-effect--sub"));
                 settingsRows.Add(InkColorsRow(() => settings.PencilColors, value => settings.PencilColors = value));
             }
+            else if (effect == PhotoshootEffect.DepthOfField)
+            {
+                slider.tooltip = "The lens's aperture: the wider, the more it blurs away from the focus.";
+                settingsRows.Add(ChoiceRow("Focus", new[] { "Eyes", "Point", "Distance" }, () => (int)settings.Focus, value =>
+                {
+                    // From where it is sharp now, so choosing a distance changes nothing yet.
+                    if (value == (int)PhotoshootFocus.Distance && state.FocusDistance > 0f) settings.FocusDistance = state.FocusDistance;
+                    settings.Focus = (PhotoshootFocus)value;
+                    BuildStyleContent();
+                    RenderKeepingFraming();
+                }));
+                if (settings.Focus == PhotoshootFocus.Point)
+                {
+                    settingsRows.Add(SliderRow("Across", "Where on the picture what is sharp lies, from its left edge.", 0f, 1f, settings.FocusPoint.x, false, Percent,
+                        value => { settings.FocusPoint = new Vector2(value, settings.FocusPoint.y); RenderKeepingFraming(); }, "ps-effect--sub"));
+                    settingsRows.Add(SliderRow("Down", "Where on the picture what is sharp lies, from its top.", 0f, 1f, settings.FocusPoint.y, false, Percent,
+                        value => { settings.FocusPoint = new Vector2(settings.FocusPoint.x, value); RenderKeepingFraming(); }, "ps-effect--sub"));
+                }
+                if (settings.Focus == PhotoshootFocus.Distance) settingsRows.Add(SliderRow("Distance", "How far from the camera it is sharp.", Mathf.Log(PhotoshootEffectSettings.MinFocusDistance),
+                    Mathf.Log(PhotoshootEffectSettings.MaxFocusDistance), Mathf.Log(settings.FocusDistance), false, v => Mathf.Exp(v).ToString("0.0") + " m",
+                    value => { settings.FocusDistance = Mathf.Exp(value); RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(ChoiceRow("Lens", Enum.GetNames(typeof(PhotoshootLens)), () => (int)settings.Lens, value =>
+                {
+                    settings.Lens = (PhotoshootLens)value;
+                    RenderKeepingFraming();
+                }));
+                settingsRows.Add(SliderRow("Foreground", "How much of the blur shows before the focus.", 0f, 1f, settings.ForegroundBlur, false, Percent,
+                    value => { settings.ForegroundBlur = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(SliderRow("Background", "How much of the blur shows behind the focus.", 0f, 1f, settings.BackgroundBlur, false, Percent,
+                    value => { settings.BackgroundBlur = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+                settingsRows.Add(SliderRow("Bokeh", "How much bright points out of focus stand out.", 0f, 1f, settings.Bokeh, false, Percent,
+                    value => { settings.Bokeh = value; RenderKeepingFraming(); }, "ps-effect--sub"));
+            }
             foreach (var sub in settingsRows) group.Add(sub);
             Sync();
             return group;
+        }
+
+        // A setting of an effect with a few named choices.
+        private VisualElement ChoiceRow(string label, string[] choices, Func<int> chosen, Action<int> choose)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("ps-effect");
+            row.AddToClassList("ps-effect--sub");
+            var name = new Label(label);
+            name.AddToClassList("ps-effect__name");
+            row.Add(name);
+            var popup = new PopupField<string>(new List<string>(choices), Mathf.Clamp(chosen(), 0, choices.Length - 1));
+            popup.RegisterValueChangedCallback(evt => choose(Array.IndexOf(choices, evt.newValue)));
+            popup.AddToClassList("ps-effect__choice");
+            row.Add(popup);
+            return row;
         }
 
         // The ink and paper of Ink bleed or Pencil: a tile of each pair (its paper with a stroke of its ink), the chosen one

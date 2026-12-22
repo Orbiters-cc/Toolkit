@@ -1,7 +1,8 @@
 // The photoshoot's effects over a rendered shot. Sizes are fractions of the image (or scale with its height), so the small
 // live preview looks like the full-size capture. Passes: 0 ambient occlusion, 1 occlusion applied, 2 depth of field,
 // 3-5 bloom (threshold, down, up), 6 the rest in one go (lens distortion, chromatic aberration, bloom, comic halftone,
-// vignette, grain), 7-11 Ink bleed and Pencil (PhotoshootSketch.cs: the grey pushed about or not, softened, drawn).
+// vignette, grain), 7-11 Ink bleed and Pencil (PhotoshootSketch.cs: the grey pushed about or not, softened, drawn), 12-19
+// what the depth of field puts together in 2 (how blurred, behind and before it apart, how far, each through the lens).
 Shader "Hidden/Orbiters/PhotoshootEffects"
 {
     Properties
@@ -22,7 +23,6 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
     float4 _Frustum;  // x: tan(half vertical fov) * aspect, y: tan(half vertical fov)
     float4 _Screen;   // destination: width, height, 1 / width, 1 / height
     float4 _Ao;       // strength, radius (m), bias (m)
-    float4 _Dof;      // focus distance (m), half the sharp band (m), largest blur (fraction of the height)
     float4 _Bloom;    // threshold, knee, intensity
     float4 _Lens;     // distortion, chromatic aberration, vignette, grain
     float4 _Halftone; // on (1) or off, dot cell (px), outline width (px), grain seed
@@ -75,6 +75,28 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
 
     float Luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
+    float EncodeSrgb(float v)
+    {
+        v = saturate(v);
+        return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    }
+
+    float DecodeSrgb(float v)
+    {
+        v = saturate(v);
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    // What the filters see of a colour as stored: encoded values.
+    float3 Shown(float3 c)
+    {
+    #ifdef UNITY_COLORSPACE_GAMMA
+        return saturate(c);
+    #else
+        return float3(EncodeSrgb(c.r), EncodeSrgb(c.g), EncodeSrgb(c.b));
+    #endif
+    }
+
     float3 Box4(sampler2D t, float2 uv, float2 texel)
     {
         float4 o = texel.xyxy * float4(-1, -1, 1, 1);
@@ -83,19 +105,43 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
 
     // ---- Ambient occlusion: how much nearby geometry hides each point, from the depth pass ------------------------
 
-    #define AO_SAMPLES 14
+    #define AO_SAMPLES 32
+    static const float kTurns[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+
+    // The surface's own direction, read from the depth around it (the nearer neighbour each way, so an edge does not bend it),
+    // always towards the camera.
+    float3 SurfaceNormal(float2 uv, float3 p)
+    {
+        float2 t = _Screen.zw;
+        float l = Depth(uv - float2(t.x, 0)), r = Depth(uv + float2(t.x, 0));
+        float d = Depth(uv - float2(0, t.y)), u = Depth(uv + float2(0, t.y));
+        float3 across = abs(r - p.z) < abs(l - p.z) ? ViewPosition(uv + float2(t.x, 0), r) - p : p - ViewPosition(uv - float2(t.x, 0), l);
+        float3 up = abs(u - p.z) < abs(d - p.z) ? ViewPosition(uv + float2(0, t.y), u) - p : p - ViewPosition(uv - float2(0, t.y), d);
+        float3 n = cross(across, up);
+        n /= max(length(n), 1e-12);
+        return dot(n, p) > 0 ? -n : n;
+    }
 
     float4 FragOcclusion(v2f i) : SV_Target
     {
         float4 dn = DepthNormal(i.uv);
         if (dn.w <= 0) return 1;
-        float3 n = normalize(float3(dn.x, dn.y, -dn.z));
         float3 p = ViewPosition(i.uv, dn.w);
+        // The mesh's normal is smoother than its triangles, but some meshes' point into them (mirrored parts, planes whose normals
+        // go against their faces): taken as it was, everything around such a point was "inside" the surface and it went black.
+        float3 surface = SurfaceNormal(i.uv, p);
+        float3 n = float3(dn.x, dn.y, -dn.z);
+        if (dot(n, surface) < 0) n = -n;
+        n = dot(n, surface) > 0.3 ? normalize(n) : surface;
         float3 up = abs(n.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0);
         float3 tx = normalize(cross(up, n));
         float3 ty = cross(n, tx);
-        float spin = Hash(floor(i.uv * _Screen.xy * 0.5)) * 6.2831853;
+        // One of 16 turns, the same every 4 pixels: the smoothing over 4 x 4 pixels leaves no noise.
+        int2 cell = int2(fmod(floor(i.uv * floor(_Screen.xy * 0.5)), 4));
+        float spin = kTurns[cell.y * 4 + cell.x] / 16 * 6.2831853;
+        float bias = max(_Ao.z, p.z * 0.002);
         float occlusion = 0;
+        float seen = 0;
         [unroll]
         for (int k = 0; k < AO_SAMPLES; k++)
         {
@@ -104,13 +150,17 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
             float a = spin + k * 2.39996323;
             float r = sqrt(t);
             float3 h = float3(cos(a) * r, sin(a) * r, sqrt(1 - t));
-            float3 s = p + (tx * h.x + ty * h.y + n * h.z) * _Ao.y * lerp(0.15, 1, t * t);
+            float3 s = p + (tx * h.x + ty * h.y + n * h.z) * _Ao.y * lerp(0.15, 1, frac(k * 0.61803399 + 0.5));
             float2 suv = s.xy / (s.z * _Frustum.xy) * 0.5 + 0.5;
+            // Outside the picture nothing is known.
+            float inside = all(suv == saturate(suv)) ? 1.0 : 0.0;
             float sd = Depth(suv);
-            float near = saturate(_Ao.y / max(abs(p.z - sd), 1e-4));
-            occlusion += (sd < s.z - _Ao.z ? 1.0 : 0.0) * near;
+            // Something far in front only stands before this point: it casts nothing here.
+            float near = 1 - smoothstep(0.6, 1.3, abs(p.z - sd) / _Ao.y);
+            occlusion += (sd < s.z - bias ? near : 0) * inside;
+            seen += inside;
         }
-        return 1 - occlusion / AO_SAMPLES;
+        return 1 - occlusion / max(seen, 1);
     }
 
     float4 FragApplyOcclusion(v2f i) : SV_Target
@@ -121,13 +171,14 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
         float weights = 0;
         // Smoothed across neighbours at about the same depth, so the noise goes and silhouettes stay sharp.
         [unroll]
-        for (int x = -2; x <= 2; x++)
+        for (int x = -3; x <= 3; x++)
         {
             [unroll]
-            for (int y = -2; y <= 2; y++)
+            for (int y = -3; y <= 3; y++)
             {
                 float2 uv = i.uv + float2(x, y) * _AoTex_TexelSize.xy;
-                float w = 1 / (1 + abs(Depth(uv) - d0) * 40);
+                // Every turn of the pattern counts as much as the others in these weights.
+                float w = (4 - abs(x)) * (4 - abs(y)) / (1 + abs(Depth(uv) - d0) * 40 / max(d0 * 0.4, 0.2));
                 sum += tex2D(_AoTex, uv).r * w;
                 weights += w;
             }
@@ -137,37 +188,251 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
         return c;
     }
 
-    // ---- Depth of field: sharp around the avatar's view point, blurred before and behind ------------------------
+    // ---- Depth of field: a lens of a chosen shape, sharp at its focus --------------------------------------------
+    // What is behind the focus and what is before it are blurred apart (half the size, weighted by the layer), so a sharp avatar
+    // neither spreads into the background nor takes any of it on; what is before spreads over what is behind. Every pixel
+    // reads the same points of the lens in copies as coarse as those points are apart: no noise, and the lens's own shape.
 
-    #define DOF_TAPS 72
+    #define DOF_MOST 256
+    float4 _DofLens;   // blur per |1 - focus / depth| (radius, share of the height), the largest radius, before (0-1), behind (0-1)
+    float4 _DofFocus;  // focus (m), the sharp band (of |1 - focus / depth|), highlights (0-1), points of the lens used
+    float4 _DofTaps[DOF_MOST]; // a point of the lens (y up), its share of the way to the edge, its weight
+    sampler2D _DofBlurs;  // behind: share / radius^2 (in its own pixels), share; before: the same
+    float4 _DofBlurs_TexelSize;
+    sampler2D _DofReach;  // the largest radius around of what is before, the smallest there; the smallest of what is behind
+    float4 _DofReach_TexelSize;
+    sampler2D _DofBehind, _DofBefore, _DofHidden;
 
-    float Blur(float depth) { return saturate((abs(depth - _Dof.x) - _Dof.y) / max(_Dof.y * 3, 1e-3)); }
+    // Out of focus: positive behind, negative before, as a share of the picture's height.
+    float SignedBlur(float depth)
+    {
+        float off = 1 - _DofFocus.x / depth;
+        float radius = min(max(abs(off) - _DofFocus.y, 0) * _DofLens.x, _DofLens.y);
+        return off > 0 ? radius * _DofLens.w : -radius * _DofLens.z;
+    }
+
+    // The radius (share of the height) from what _DofBlurs holds. Averaged this way in the coarser copies, each light keeps its
+    // brightness however far it spreads.
+    float Radius(float2 b) { return b.y > 1e-3 ? max(sqrt(b.y / max(b.x, 1e-6)), 0.75) * _DofBlurs_TexelSize.y : 0; }
+
+    // The four pixels under one of half the size.
+    float4 FragBlurs(v2f i) : SV_Target
+    {
+        float4 o = 0;
+        [unroll]
+        for (int k = 0; k < 4; k++)
+        {
+            float b = SignedBlur(Depth(i.uv + (float2(k & 1, k >> 1) - 0.5) * _Screen.zw));
+            float share = saturate(abs(b) * _Screen.y * 2);
+            float pixels = max(abs(b) * _Screen.y * 0.5, 0.75);
+            float2 one = float2(share / (pixels * pixels), share);
+            o += b > 0 ? float4(one, 0, 0) : float4(0, 0, one);
+        }
+        return o * 0.25;
+    }
+
+    // A light out of focus outweighs what it spreads over, as on film: more than a picture's white says.
+    float Highlight(float3 c)
+    {
+        float over = max(Luma(Shown(c)) - 0.6, 0);
+        return 1 + _DofFocus.z * 24 * over * over;
+    }
+
+    float4 Layer(float2 uv, float side)
+    {
+        float4 o = 0;
+        [unroll]
+        for (int k = 0; k < 4; k++)
+        {
+            float2 at = uv + (float2(k & 1, k >> 1) - 0.5) * _Screen.zw;
+            // The picture is smoothed at edges and the depth is not: the farthest neighbour's colour may be half the avatar's, so
+            // a pixel counts as behind only when all around it is.
+            float b = SignedBlur(Depth(at));
+            if (side > 0)
+            {
+                b = min(b, min(SignedBlur(Depth(at + float2(_Screen.z, 0))), SignedBlur(Depth(at - float2(_Screen.z, 0)))));
+                b = min(b, min(SignedBlur(Depth(at + float2(0, _Screen.w))), SignedBlur(Depth(at - float2(0, _Screen.w)))));
+            }
+            float share = saturate(b * side * _Screen.y * 2);
+            float3 c = tex2Dlod(_MainTex, float4(at, 0, 0)).rgb;
+            o += float4(c, 1) * share * Highlight(c);
+        }
+        return o * 0.25;
+    }
+
+    float4 FragBehind(v2f i) : SV_Target { return Layer(i.uv, 1); }
+    float4 FragBefore(v2f i) : SV_Target { return Layer(i.uv, -1); }
+
+    // The picture without what is before: what a blurred foreground lets through where it was.
+    float4 FragHidden(v2f i) : SV_Target
+    {
+        float4 o = 0;
+        [unroll]
+        for (int k = 0; k < 4; k++)
+        {
+            float2 at = i.uv + (float2(k & 1, k >> 1) - 0.5) * _Screen.zw;
+            float b = min(SignedBlur(Depth(at)), 0);
+            b = min(b, min(SignedBlur(Depth(at + float2(_Screen.z, 0))), SignedBlur(Depth(at - float2(_Screen.z, 0)))));
+            b = min(b, min(SignedBlur(Depth(at + float2(0, _Screen.w))), SignedBlur(Depth(at - float2(0, _Screen.w)))));
+            o += float4(tex2Dlod(_MainTex, float4(at, 0, 0)).rgb, 1) * (1 - saturate(-b * _Screen.y * 2));
+        }
+        return o * 0.25;
+    }
+
+    // Taken from ever farther around until something is found.
+    float3 Hidden(float2 uv)
+    {
+        float4 sum = 0;
+        [loop]
+        for (int k = 1; k < 9; k++)
+        {
+            float4 c = tex2Dlod(_DofHidden, float4(uv, 0, k));
+            sum += c * (1 - saturate(sum.a)) * (k < 3 ? 0.5 : 1);
+        }
+        return sum.rgb / max(sum.a, 1e-4);
+    }
+
+    // The largest and the smallest blur in each block, then among the blocks around.
+    float4 FragReach(v2f i) : SV_Target
+    {
+        float most = 0;
+        float2 least = 1;
+        [loop]
+        for (int x = 0; x < 8; x++)
+        {
+            [loop]
+            for (int y = 0; y < 8; y++)
+            {
+                float4 b = tex2Dlod(_DofBlurs, float4(i.uv + (float2(x, y) - 3.5) * _DofBlurs_TexelSize.xy, 0, 0));
+                float before = Radius(b.ba), behind = Radius(b.rg);
+                most = max(most, before);
+                least = min(least, float2(before > 0 ? before : 1, behind > 0 ? behind : 1));
+            }
+        }
+        return float4(most, least, 0);
+    }
+
+    float4 FragReachAround(v2f i) : SV_Target
+    {
+        float most = 0;
+        float2 least = 1;
+        // Blocks as far as the largest blur, and one more.
+        int blocks = min((int)ceil(_DofLens.y * max(_DofLens.z, _DofLens.w) * _DofReach_TexelSize.w) + 1, 9);
+        [loop]
+        for (int x = -blocks; x <= blocks; x++)
+        {
+            [loop]
+            for (int y = -blocks; y <= blocks; y++)
+            {
+                float4 reach = tex2Dlod(_DofReach, float4(i.uv + float2(x, y) * _DofReach_TexelSize.xy, 0, 0));
+                float away = max(max(abs(x), abs(y)) - 1.5, 0) * _DofReach_TexelSize.y;
+                most = max(most, reach.r > away ? reach.r : 0);
+                least = min(least, away > 0 ? max(reach.gb, away) : reach.gb);
+            }
+        }
+        return float4(most, least, 0);
+    }
+
+    // How coarse a copy to read so the lens's points, `radius` (share of the height) wide in all, leave no gap: 2.2 points apart.
+    float Coarseness(float radius)
+    {
+        float apart = 1.7725 * radius * _DofBlurs_TexelSize.w / sqrt(_DofFocus.w);
+        return log2(max(apart, 1)) + 0.3 * saturate(apart * 2 - 2);
+    }
+
+    float2 Across() { return float2(_Screen.y * _Screen.z, 1); }
+
+    // Whether a point blurred over `reach` spreads as far as `away`: its edge as soft as the lens's points are apart, and never
+    // softer than its own blur (a point barely blurred stays where it is).
+    float Reaches(float reach, float away, float soft)
+    {
+        soft = min(soft, max(reach * 0.5, _DofBlurs_TexelSize.y * 0.5));
+        return saturate((reach - away) / soft + 0.5);
+    }
+
+    // What spreads here, over discs of the lens each three times smaller than the last: a point is taken from the disc near its own
+    // blur's size, so what is barely blurred is read as finely beside a wide blur as alone. rgb x weight, weight; and how much
+    // of the picture they hide.
+    float4 Gather(float2 at, float radius, float least, float most, bool before, out float cover)
+    {
+        float4 sum = 0;
+        cover = 0;
+        int points = (int)_DofFocus.w;
+        float size = radius;
+        [loop]
+        for (int scale = 0; scale < 4; scale++)
+        {
+            bool last = scale == 3 || least > size * 0.45 || size < _DofBlurs_TexelSize.y * 1.5;
+            float lod = Coarseness(size);
+            float soft = max(size * 1.8 / sqrt(_DofFocus.w), _DofBlurs_TexelSize.y);
+            [loop]
+            for (int k = 0; k < points; k++)
+            {
+                float4 tap = _DofTaps[k];
+                float4 uv = float4(at - tap.xy * size * Across(), 0, lod);
+                float4 b = tex2Dlod(_DofBlurs, uv);
+                float2 layer = before ? b.ba : b.rg;
+                // One farther behind spreads no more than this one is blurred.
+                float reach = min(Radius(layer), most);
+                float part = (scale == 0 ? 1 : 1 - smoothstep(0.3, 0.45, reach / (size * 3))) * (last ? 1 : smoothstep(0.3, 0.45, reach / size));
+                // Spread over its own blur's area, each point is that much fainter.
+                float w = Reaches(reach, tap.z * size, soft) * tap.w * size * size / max(reach * reach, 1e-8) * part;
+                w = layer.y > 1e-3 ? w : 0;
+                [branch]
+                if (w > 0) sum += (before ? tex2Dlod(_DofBefore, uv) : tex2Dlod(_DofBehind, uv)) * w;
+                cover += layer.y * w;
+            }
+            if (last) break;
+            size /= 3;
+        }
+        cover = saturate(cover / points);
+        return sum;
+    }
+
+    float4 FragGatherBehind(v2f i) : SV_Target
+    {
+        float4 here = tex2Dlod(_DofBlurs, float4(i.uv, 0, 0));
+        // Beside the avatar the blur is that of the background next to it.
+        float4 around = here.g > 0.05 ? here : tex2Dlod(_DofBlurs, float4(i.uv, 0, 2));
+        float radius = Radius(around.rg);
+        if (radius <= 0) return 0;
+        float cover;
+        float4 sum = Gather(i.uv, radius, tex2Dlod(_DofReach, float4(i.uv, 0, 0)).b, radius, false, cover);
+        sum += tex2Dlod(_DofBehind, float4(i.uv, 0, 0)) * 1e-3;
+        return float4(sum.rgb / max(sum.a, 1e-6), saturate(sum.a * 1e4));
+    }
+
+    float4 FragGatherBefore(v2f i) : SV_Target
+    {
+        float2 reach = tex2Dlod(_DofReach, float4(i.uv, 0, 0)).rg;
+        if (reach.x <= 0) return 0;
+        float cover;
+        float4 sum = Gather(i.uv, reach.x, reach.y, 1, true, cover);
+        return float4(sum.rgb / max(sum.a, 1e-6), cover);
+    }
 
     float4 FragDepthOfField(v2f i) : SV_Target
     {
         float4 center = tex2D(_MainTex, i.uv);
-        float d0 = Depth(i.uv);
-        float b0 = Blur(d0);
-        float2 radius = _Dof.z * float2(_Screen.y * _Screen.z, 1);
-        // The spiral turned per pixel: a wide blur shows fine noise rather than rings.
-        float spin = Hash(i.uv * _Screen.xy) * 6.2831853;
-        float3 sum = center.rgb;
-        float weights = 1;
-        [loop]
-        for (int k = 1; k < DOF_TAPS; k++)
+        // Averaged with the pixels beside it: the depth has no smoothed edges, and the picture keeps its own.
+        float behind = 0, before = 0;
+        [unroll]
+        for (int k = 0; k < 5; k++)
         {
-            float t = sqrt((k + 0.5) / DOF_TAPS);
-            float a = spin + k * 2.39996323;
-            float2 uv = i.uv + float2(cos(a), sin(a)) * t * radius;
-            float dk = Depth(uv);
-            // A point spreads over this pixel when its own blur reaches it. One behind this pixel spreads no more than
-            // this pixel is blurred, so a sharp avatar never takes on the background around it.
-            float bk = dk > d0 ? min(Blur(dk), b0) : Blur(dk);
-            float w = saturate((bk - t) * 8 + 1);
-            sum += tex2D(_MainTex, uv).rgb * w;
-            weights += w;
+            float2 o = k == 0 ? 0 : k == 1 ? float2(1, 0) : k == 2 ? float2(-1, 0) : k == 3 ? float2(0, 1) : float2(0, -1);
+            float b = SignedBlur(Depth(i.uv + o * _Screen.zw)) * _Screen.y;
+            float w = k == 0 ? 0.4 : 0.15;
+            behind += smoothstep(0.4, 1.8, b) * w;
+            // The smoothed edge of what is before holds its colour one pixel past its depth: taken away with it.
+            before = max(before, smoothstep(0.4, 1.8, -b));
         }
-        return float4(sum / weights, center.a);
+        float4 behindIt = tex2D(_DofBehind, i.uv);
+        float4 beforeIt = tex2D(_DofBefore, i.uv);
+        float3 c = lerp(center.rgb, behindIt.rgb, behind * behindIt.a);
+        [branch]
+        if (before > 0.001) c = lerp(c, Hidden(i.uv), before);
+        c = lerp(c, beforeIt.rgb, beforeIt.a);
+        return float4(c, center.a);
     }
 
     // ---- Bloom: what is brighter than the threshold, blurred over a chain of smaller copies ------------------------
@@ -272,28 +537,6 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
 
     // ---- Ink bleed and Pencil (PhotoshootSketch.cs; N4N0's photo/sketch.rs does the same) ---------------------------
     // Pixels are counted from the top, as in N4N0 and the saved picture; uv runs from the bottom.
-
-    float EncodeSrgb(float v)
-    {
-        v = saturate(v);
-        return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
-    }
-
-    float DecodeSrgb(float v)
-    {
-        v = saturate(v);
-        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
-    }
-
-    // What the filters see of a colour as stored: encoded values.
-    float3 Shown(float3 c)
-    {
-    #ifdef UNITY_COLORSPACE_GAMMA
-        return saturate(c);
-    #else
-        return float3(EncodeSrgb(c.r), EncodeSrgb(c.g), EncodeSrgb(c.b));
-    #endif
-    }
 
     float3 Stored(float3 c)
     {
@@ -560,6 +803,46 @@ Shader "Hidden/Orbiters/PhotoshootEffects"
         Pass { CGPROGRAM
             #pragma vertex vert
             #pragma fragment FragPencil
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragBlurs
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragBehind
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragBefore
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragReach
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragReachAround
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragGatherBehind
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragGatherBefore
+            #pragma target 3.5
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment FragHidden
             #pragma target 3.5
             ENDCG }
     }

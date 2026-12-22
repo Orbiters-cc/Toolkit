@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.30 — 2026-12-22
+
+- **Depth of field is a lens now**, in the photoshoot and in N4N0's thumbnail studio: a focus (the avatar's eyes as before, what lies under a point of the picture, or a distance), a lens shape (round, hexagon, pentagon, octagon, star, or a gaussian), how much of the blur shows before the focus and behind it, and how much lights stand out (Bokeh). Its amount is the lens's aperture. What is behind the focus and what is before it are blurred apart, so a sharp avatar keeps its outline and a blurred hand spreads over what is behind it. The blur has no noise: a shiny ball out of focus was a cloud of dots. Saved with the photoshoot's setup; a setup or an N4N0 from before keeps its amount, focused on the eyes.
+- Fixed: Ambient occlusion turned whole surfaces black (a plane behind the avatar, mirrored parts) when their mesh's normals point away from the side they show. It now reads which way each surface faces from its depth, takes a face the material hides as not there, casts nothing from what stands far in front, and has no grain left.
+- N4N0's studio through an open editor answers at once: an editor behind another window turned about 10 times a second and each change waited for its next turn (96 ms measured in the middle back to back, 1 ms now). `LiveLinkServer.Arrived` says a message came, and the photoshoot's remote wakes the editor.
+- Preview pictures can be sent as they are (`pixels: "rgba8"` in Render, ApplyPreset and ResetFraming): no PNG or JPEG to make and to read. An N4N0 that does not ask gets the encoded ones. The frame's answer says the distance in focus (`focus`, in metres), and `EffectsDto.lens` carries the lens.
+
 ## 0.5.29 — 2026-12-22
 
 - Fixed: an upload stopped with "ShortNames failed (An attachment moved an animated object outside its nested Animator…)" when an item with an Animator of its own (a hoodie prefab with a VRCFury Armature Link) had bones moved onto the avatar's by another step, with My Avatar's optimization on Big. Its own Animator can't play those objects any more in VRChat: while that Animator is still on the uploaded avatar, the build says so in one Console line per item ("…'s own Animator animates …, which now follows the avatar's bones outside it: those animations don't play in VRChat…") and goes on; the renames reach every other controller as before.

@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Orbiters.Toolkit.Editor.VRChat")]
 [assembly: InternalsVisibleTo("Orbiters.Toolkit.Editor.Tests")]
 [assembly: InternalsVisibleTo("Orbiters.Studio")]
+[assembly: InternalsVisibleTo("Orbiters.Studio.Tests")]

@@ -68,6 +68,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         private static int settleWidth = 512;
         private static int settleHeight = 384;
         private static bool settleInteractive;
+        private static bool settleRaw;
 
         static PhotoshootRemote()
         {
@@ -165,6 +166,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
 
             server.Received += OnFrame;
+            // An editor behind N4N0's window turns its loop about ten times a second: woken, it answers at once.
+            server.Arrived += WakeEditor;
             server.ConnectionChanged += OnConnection;
             EditorApplication.update += Tick;
             EditorApplication.quitting += Stop;
@@ -216,6 +219,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             if (server != null)
             {
                 server.Received -= OnFrame;
+                server.Arrived -= WakeEditor;
                 server.ConnectionChanged -= OnConnection;
                 server.Dispose();
                 server = null;
@@ -228,6 +232,18 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
             activeConnection = -1;
         }
+
+        // Unity's own way to turn its loop now, from any thread (internal, so found by name; without it, the loop's pace as before).
+        private static readonly Action SignalTick = FindSignalTick();
+
+        private static Action FindSignalTick()
+        {
+            var method = typeof(EditorApplication).GetMethod("SignalTick",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+            return method == null || method.ReturnType != typeof(void) ? null : (Action)Delegate.CreateDelegate(typeof(Action), method, throwOnBindFailure: false);
+        }
+
+        private static void WakeEditor() => SignalTick?.Invoke();
 
         private static void Tick()
         {
@@ -267,8 +283,11 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             {
                 settleRemaining--;
                 EditorApplication.QueuePlayerLoopUpdate();
-                RenderAndSendFrame(activeConnection, settleSeq, settleWidth, settleHeight, settleInteractive, refit: false, forceBlendshapes: false, fromSettle: true);
+                RenderAndSendFrame(activeConnection, settleSeq, settleWidth, settleHeight, settleInteractive, refit: false, forceBlendshapes: false, fromSettle: true, raw: settleRaw);
             }
+
+            // What is left to do does not wait for the slow loop either.
+            if (settleRemaining > 0 || swatchQueue.Count > 0) WakeEditor();
 
             // Stream swatch thumbnails gently (2 per tick) so interactive previews stay responsive.
             int sentSwatches = 0;
@@ -441,7 +460,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             }
             int w = Mathf.Clamp(req.width, 64, 1920);
             int h = Mathf.Clamp(req.height, 64, 1080);
-            RenderAndSendFrame(conn, req.seq, w, h, req.interactive, req.refit || poseChanged || blendshapesChanged, req.forceBlendshapes || blendshapesChanged, fromSettle: false);
+            RenderAndSendFrame(conn, req.seq, w, h, req.interactive, req.refit || poseChanged || blendshapesChanged, req.forceBlendshapes || blendshapesChanged, fromSettle: false, raw: PhotoshootRemoteProtocol.Raw(req.pixels));
         }
 
         private static void HandleApplyPreset(int conn, PhotoshootRemoteProtocol.ApplyPresetPayload req)
@@ -459,7 +478,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             int w = Mathf.Clamp(req.width, 64, 1920);
             int h = Mathf.Clamp(req.height, 64, 1080);
             PhotoshootRemoteRendering.ApplyPreset(state, avatarRoot, preset, w, h);
-            RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false);
+            RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false, raw: PhotoshootRemoteProtocol.Raw(req.pixels));
         }
 
         private static void HandleBeginTurn(int conn, PhotoshootRemoteProtocol.SeqPayload req)
@@ -481,7 +500,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             PhotoshootRemoteRendering.ResetFraming(state);
             int w = Mathf.Clamp(req.width, 64, 1920);
             int h = Mathf.Clamp(req.height, 64, 1080);
-            RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false);
+            RenderAndSendFrame(conn, req.seq, w, h, interactive: false, refit: false, forceBlendshapes: false, fromSettle: false, raw: PhotoshootRemoteProtocol.Raw(req.pixels));
         }
 
         private static void HandleAddPose(int conn, PhotoshootRemoteProtocol.PathPayload req)
@@ -642,18 +661,20 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
 
         // ---- Rendering & Swatch streaming -----------------------------------------------------------------------
 
-        private static void RenderAndSendFrame(int conn, ulong seq, int width, int height, bool interactive, bool refit, bool forceBlendshapes, bool fromSettle)
+        private static void RenderAndSendFrame(int conn, ulong seq, int width, int height, bool interactive, bool refit, bool forceBlendshapes, bool fromSettle, bool raw = false)
         {
             if (state == null || avatarRoot == null) return;
-            var frame = PhotoshootRemoteRendering.RenderFrame(state, avatarRoot, seq, width, height, interactive, refit, forceBlendshapes);
+            var frame = PhotoshootRemoteRendering.RenderFrame(state, avatarRoot, seq, width, height, interactive, refit, forceBlendshapes, raw);
             if (frame.Error != null)
             {
                 SendError(conn, seq, "render_failed", frame.Error);
                 return;
             }
-            if (frame.Unsettled && !fromSettle)
+            if (!fromSettle && (frame.Unsettled || settleRemaining > 0))
             {
-                settleRemaining = 2;
+                // A picture asked meanwhile takes over the size and the number of the settling ones.
+                if (frame.Unsettled) settleRemaining = 2;
+                settleRaw = raw;
                 settleSeq = seq;
                 settleWidth = width;
                 settleHeight = height;

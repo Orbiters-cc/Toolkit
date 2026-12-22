@@ -212,6 +212,10 @@ namespace Orbiters.Toolkit.Editor.LiveLink
         /// <summary>A connection opened (true: it sent a frame with the session's token) or closed (false), on the main thread.</summary>
         public event Action<int, bool> ConnectionChanged;
 
+        /// <summary>Something waits for the main thread. Raised on a connection's own thread, once it is queued: for a host that
+        /// sleeps between its loops (N4N0's studio player) or whose loop is slow (an editor behind other windows).</summary>
+        public event Action Arrived;
+
         public int Port { get; }
         public bool Connected { get { lock (connections) return connections.Count > 0; } }
         public int[] Connections { get { lock (connections) return connections.Keys.ToArray(); } }
@@ -506,6 +510,7 @@ namespace Orbiters.Toolkit.Editor.LiveLink
                         run++;
                         Interlocked.Add(ref connection.InboundBytes, payload.Length);
                         items.Enqueue(new Item(connection, true, frame, payload.Length));
+                        Tell();
                     }
                     else
                     {
@@ -519,6 +524,7 @@ namespace Orbiters.Toolkit.Editor.LiveLink
                             latest[slot] = (frame, payload.Length);
                         }
                         if (added) items.Enqueue(new Item(connection, true, null, collapsed: slot));
+                        Tell();
                     }
                     if (closingType.HasValue && type == closingType.Value) return;
                 }
@@ -538,9 +544,20 @@ namespace Orbiters.Toolkit.Editor.LiveLink
                 connection.Deadline?.Dispose();
                 Complete(connection);
                 Close(connection);
-                if (connection.Announced && !connection.Superseded) items.Enqueue(new Item(connection, false, null));
+                if (connection.Announced && !connection.Superseded)
+                {
+                    items.Enqueue(new Item(connection, false, null));
+                    Tell();
+                }
                 Finished(connection);
             }
+        }
+
+        private void Tell()
+        {
+            try { Arrived?.Invoke(); }
+            // The host's own waking up failed: the frame waits for its next loop, as without it.
+            catch (Exception ex) { Unexpected("waking the host", ex); }
         }
 
         // A proof request (before the connection sent the token, once): the nonce is read and the proof queued.

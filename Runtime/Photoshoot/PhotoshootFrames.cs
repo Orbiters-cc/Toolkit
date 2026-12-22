@@ -10,7 +10,8 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
     /// </summary>
     internal static class PhotoshootFrames
     {
-        internal static Texture2D ReadTexture2D(Texture source, int width, int height)
+        /// <param name="upload">False when only its pixels are read afterwards: not sent back to the GPU.</param>
+        internal static Texture2D ReadTexture2D(Texture source, int width, int height, bool upload = true)
         {
             var previous = RenderTexture.active;
             if (source is RenderTexture rt && rt.width == width && rt.height == height)
@@ -20,7 +21,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                     RenderTexture.active = rt;
                     var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
                     tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                    tex.Apply(false, false);
+                    if (upload) tex.Apply(false, false);
                     return tex;
                 }
                 finally
@@ -35,7 +36,7 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 RenderTexture.active = temp;
                 var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
                 tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                tex.Apply(false, false);
+                if (upload) tex.Apply(false, false);
                 return tex;
             }
             finally
@@ -43,6 +44,16 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(temp);
             }
+        }
+
+        /// <summary>A picture's RGBA bytes, its top row first, as N4N0 shows them (Unity keeps the bottom one first).</summary>
+        internal static byte[] RawRows(Texture2D picture)
+        {
+            int row = picture.width * 4, rows = picture.height;
+            var source = picture.GetRawTextureData<byte>();
+            var data = new byte[row * rows];
+            for (int y = 0; y < rows; y++) Unity.Collections.NativeArray<byte>.Copy(source, (rows - 1 - y) * row, data, y * row, row);
+            return data;
         }
 
         internal static void CompositePixels(Texture2D picture, Texture2D overlay, Rect bounds)

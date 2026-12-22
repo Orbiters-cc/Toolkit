@@ -62,6 +62,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         public float pencilOutline = PhotoshootEffectSettings.DefaultPencilOutline;
         public float pencilDarkness = PhotoshootEffectSettings.DefaultPencilDarkness;
         public int pencilColors;
+        public string focus = nameof(PhotoshootFocus.Eyes);
+        public Vector2 focusPoint = new Vector2(0.5f, 0.5f);
+        public float focusDistance = PhotoshootEffectSettings.DefaultFocusDistance;
+        public string lens = nameof(PhotoshootLens.Round);
+        public float foregroundBlur = 1f;
+        public float backgroundBlur = 1f;
+        public float bokeh = PhotoshootEffectSettings.DefaultAmount;
 
         /// <summary>Empty once the framing was adjusted by hand; else the preset it came from.</summary>
         public string framing = "";
@@ -133,6 +140,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             setup.pencilOutline = state.Effects.PencilOutline;
             setup.pencilDarkness = state.Effects.PencilDarkness;
             setup.pencilColors = state.Effects.PencilColors;
+            setup.focus = state.Effects.Focus.ToString();
+            setup.focusPoint = state.Effects.FocusPoint;
+            setup.focusDistance = state.Effects.FocusDistance;
+            setup.lens = state.Effects.Lens.ToString();
+            setup.foregroundBlur = state.Effects.ForegroundBlur;
+            setup.backgroundBlur = state.Effects.BackgroundBlur;
+            setup.bokeh = state.Effects.Bokeh;
             setup.framing = state.FramingPreset.HasValue ? state.FramingPreset.Value.ToString() : "";
             setup.zoom = state.Zoom;
             setup.placement = state.Placement;
@@ -217,6 +231,13 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             state.Effects.PencilOutline = pencilOutline;
             state.Effects.PencilDarkness = pencilDarkness;
             state.Effects.PencilColors = pencilColors;
+            state.Effects.Focus = Enum.TryParse(focus, out PhotoshootFocus focused) ? focused : PhotoshootFocus.Eyes;
+            state.Effects.FocusPoint = focusPoint;
+            state.Effects.FocusDistance = focusDistance;
+            state.Effects.Lens = Enum.TryParse(lens, out PhotoshootLens opening) ? opening : PhotoshootLens.Round;
+            state.Effects.ForegroundBlur = foregroundBlur;
+            state.Effects.BackgroundBlur = backgroundBlur;
+            state.Effects.Bokeh = bokeh;
             state.FramingPreset = Enum.TryParse(framing, out PhotoshootService.FramingPreset preset) ? preset : (PhotoshootService.FramingPreset?)null;
             state.Zoom = Mathf.Clamp(zoom, PhotoshootState.MinZoom, PhotoshootState.MaxZoom);
             state.Placement = new Vector2(Mathf.Clamp(placement.x, -PhotoshootService.MaxPlacement, PhotoshootService.MaxPlacement),
