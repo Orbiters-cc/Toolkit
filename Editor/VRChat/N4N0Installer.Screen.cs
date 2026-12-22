@@ -509,7 +509,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Quiet(renderer);
             // Held to the glide (Bind puts it before the eyes).
             var hold = screen.AddComponent<VRCParentConstraint>();
-            hold.Sources.Add(new VRCConstraintSource(glide, 1));
+            hold.Sources.Add(new VRCConstraintSource(glide, 1, Vector3.zero, Vector3.zero));
             hold.Locked = true; hold.IsActive = true;
             var room = AddRoomScreen(n4n0, screen.transform);
             AddPointingReceivers(screen.transform);

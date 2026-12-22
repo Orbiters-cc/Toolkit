@@ -131,7 +131,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The head, upright as the avatar stands: what a carried screen faces and what keeps the screen upright.
             var head = HeldPropRig.Child(root, Head); head.localPosition = DefaultSpawn - FromHead;
             var follow = head.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             var grips = new[] { Grip(root, LeftGrip, leftHome, head), Grip(root, RightGrip, rightHome, head) };
             var left = Handle(root, LeftHandle, leftHome, grips, rig.GrabLeftHandle, rig.LeftAtLeft, rig.RightAtLeft, rig.HandRadius, rig.CarryWithWrist);
@@ -147,7 +147,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     var basis = HeldPropRig.Child(root, GuestBase(side));
                     basis.position = handles[side].position;
                     var anchor = basis.gameObject.AddComponent<VRCParentConstraint>();
-                    anchor.Sources.Add(new VRCConstraintSource(handles[side], 1));
+                    anchor.Sources.Add(new VRCConstraintSource(handles[side], 1, Vector3.zero, Vector3.zero));
                     anchor.RebakeOffsetsWhenUnfrozen = false;
                     anchor.IsActive = true; anchor.Locked = true;
                     var bone = HeldPropRig.Child(basis, "Grab");
@@ -160,10 +160,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     // Copy only translation. A stretching PhysBone rotates along its chain, not with the wrist.
                     var source = HeldPropRig.Child(basis, "Source");
                     var position = source.gameObject.AddComponent<VRCPositionConstraint>();
-                    position.Sources.Add(new VRCConstraintSource(tip, 1));
+                    position.Sources.Add(new VRCConstraintSource(tip, 1, Vector3.zero, Vector3.zero));
                     position.IsActive = true; position.Locked = true;
                     foreach (var handle in handles)
-                        handle.GetComponent<VRCParentConstraint>().Sources.Add(new VRCConstraintSource(source, 0));
+                        handle.GetComponent<VRCParentConstraint>().Sources.Add(new VRCConstraintSource(source, 0, Vector3.zero, Vector3.zero));
                 }
             }
 
@@ -172,13 +172,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // width. Held from behind (crossed), it shows its back.
             var frame = HeldPropRig.Child(left, "Frame");
             var aim = frame.gameObject.AddComponent<VRCAimConstraint>();
-            aim.Sources.Add(new VRCConstraintSource(right, 1));
+            aim.Sources.Add(new VRCConstraintSource(right, 1, Vector3.zero, Vector3.zero));
             aim.AimAxis = Vector3.right; aim.UpAxis = Vector3.up;
             aim.WorldUp = VRCConstraintBase.WorldUpType.ObjectRotationUp; aim.WorldUpTransform = left; aim.WorldUpVector = Vector3.up;
             aim.IsActive = true; aim.Locked = true;
             var far = HeldPropRig.Child(frame, "Far"); far.localPosition = Vector3.right * DefaultWidth;
             var reach = far.gameObject.AddComponent<VRCPositionConstraint>();
-            reach.Sources.Add(new VRCConstraintSource(right, 1));
+            reach.Sources.Add(new VRCConstraintSource(right, 1, Vector3.zero, Vector3.zero));
             reach.IsActive = true; reach.Locked = true;
             // Each corner copies the width, turned a quarter up or down and scaled to half the 16:9 height.
             var corners = new[] { Corner(frame, far, "Top left", true), Corner(far, far, "Top right", true), Corner(frame, far, "Bottom left", false), Corner(far, far, "Bottom right", false) };
@@ -211,11 +211,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var grip = HeldPropRig.Child(root, name); grip.position = waits.position;
             var follow = grip.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             var carry = HeldPropRig.Child(grip, Carry);
             var face = carry.gameObject.AddComponent<VRCAimConstraint>();
-            face.Sources.Add(new VRCConstraintSource(head, 1));
+            face.Sources.Add(new VRCConstraintSource(head, 1, Vector3.zero, Vector3.zero));
             face.AimAxis = Vector3.back; face.UpAxis = Vector3.up;
             face.WorldUp = VRCConstraintBase.WorldUpType.ObjectRotationUp; face.WorldUpTransform = head; face.WorldUpVector = Vector3.up;
             face.IsActive = true; face.Locked = true;
@@ -233,11 +233,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var handle = HeldPropRig.Child(root, name); handle.position = home.position;
             var follow = handle.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(home, 1));
-            follow.Sources.Add(new VRCConstraintSource(grips[0].Find(Carry), 0));
-            follow.Sources.Add(new VRCConstraintSource(grips[1].Find(Carry), 0));
-            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[0] : grips[0].Find(Carry), 0));
-            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[1] : grips[1].Find(Carry), 0));
+            follow.Sources.Add(new VRCConstraintSource(home, 1, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(grips[0].Find(Carry), 0, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(grips[1].Find(Carry), 0, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[0] : grips[0].Find(Carry), 0, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(withWrist ? grips[1] : grips[1].Find(Carry), 0, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true; follow.RebakeOffsetsWhenUnfrozen = true;
             var bone = HeldPropRig.Child(handle, "Grab");
             HeldPropRig.Child(bone, "Grip").localPosition = Vector3.up * .02f;
@@ -254,7 +254,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             turn.localRotation = Quaternion.Euler(0, 0, top ? 90 : -90); turn.localScale = Vector3.one * (.5f / Aspect);
             var corner = HeldPropRig.Child(turn, name); corner.localPosition = far.localPosition;
             var copy = corner.gameObject.AddComponent<VRCPositionConstraint>();
-            copy.Sources.Add(new VRCConstraintSource(far, 1));
+            copy.Sources.Add(new VRCConstraintSource(far, 1, Vector3.zero, Vector3.zero));
             copy.SolveInLocalSpace = true; copy.IsActive = true; copy.Locked = true;
             return corner;
         }

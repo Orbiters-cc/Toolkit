@@ -61,12 +61,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var tip = Child(root.transform, Fingertip);
             tip.localPosition = new Vector3(.25f, 1.2f, .25f);
             var follow = tip.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             // Turned like the avatar (source 0, set by Bind), not like the finger.
             var upright = Child(tip, "Upright");
             var level = upright.gameObject.AddComponent<VRCRotationConstraint>();
-            level.Sources.Add(new VRCConstraintSource(null, 1));
+            level.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             level.IsActive = true; level.Locked = true;
             var orbit = Child(upright, "Orbit");
 

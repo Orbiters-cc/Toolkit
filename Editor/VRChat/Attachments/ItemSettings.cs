@@ -16,9 +16,11 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
     /// from the item itself, and an update from the gallery keeps it (matched by label). Paths of objects are below the
     /// item's root (as the prefab has them); assets are paths beside the file, <c>Assets/…</c> paths or <c>guid:…</c>.
     /// Every tool showing a placed item's card offers them (<see cref="AttachmentHooks.Options"/>); Orbiters' documentation
-    /// explains the file ("Item settings").
+    /// explains the file ("Item settings"). The same file may declare how the item fits an avatar (held in a hand, contacts
+    /// sized to the body) and what an upload keeps of it (<see cref="HeldInHand"/>, <see cref="Definition.fitToBody"/>,
+    /// <see cref="Definition.keepOne"/>; ItemSettings.Fit.cs): data only, about the item's own objects and the avatar's bones.
     /// </summary>
-    public static class ItemSettings
+    public static partial class ItemSettings
     {
         public const string Extension = ".settings.json";
         public const int Schema = 1;
@@ -29,6 +31,12 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         {
             public int schema = Schema;
             public List<Setting> settings = new List<Setting>();
+            /// <summary>Held in either hand, sized to it (declared when its <see cref="HeldInHand.@object"/> is set).</summary>
+            public HeldInHand heldInHand = new HeldInHand();
+            /// <summary>Contacts made for an avatar whose eyes are 1.6 m up, placed and sized to the avatar's body.</summary>
+            public List<string> fitToBody = new List<string>();
+            /// <summary>Contacts an upload leaves out when the avatar already carries one doing the same (another item's).</summary>
+            public List<string> keepOne = new List<string>();
         }
 
         [Serializable]
@@ -64,6 +72,16 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             public List<string> show = new List<string>(), hide = new List<string>();
             public List<MaterialSlot> materials = new List<MaterialSlot>();
             public List<BlendShapeWeight> blendshapes = new List<BlendShapeWeight>();
+            /// <summary>Controllers a VRCFury Full Controller of the item plays with this option (the setting's others' replaced).</summary>
+            public List<ControllerSwap> controllers = new List<ControllerSwap>();
+        }
+
+        [Serializable]
+        public sealed class ControllerSwap
+        {
+            /// <summary>The object below the item's root whose VRCFury Full Controller plays <see cref="controller"/>.</summary>
+            public string @object;
+            public string controller;
         }
 
         [Serializable]
@@ -84,7 +102,11 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         private static readonly Dictionary<string, (DateTime written, Definition definition)> Cache = new Dictionary<string, (DateTime, Definition)>();
 
         [InitializeOnLoadMethod]
-        private static void Register() => AttachmentHooks.RegisterOptions(Options);
+        private static void Register()
+        {
+            AttachmentHooks.RegisterOptions(Options);
+            AttachmentHooks.Register(Fit, FitsItself);
+        }
 
         /// <summary>Where a prefab's settings file is: beside it, named like it.</summary>
         public static string PathFor(string prefabPath) =>
@@ -132,6 +154,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             {
                 paths.Add(AssetPath(settingsPath, option.picture));
                 paths.AddRange(option.materials.Where(m => m != null).Select(m => AssetPath(settingsPath, m.material)));
+                paths.AddRange((option.controllers ?? new List<ControllerSwap>()).Where(c => c != null).Select(c => AssetPath(settingsPath, c.controller)));
             }
 
             return paths.Where(p => !string.IsNullOrEmpty(p) && File.Exists(p)).Distinct().ToList();
@@ -157,17 +180,35 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
 
         private static IEnumerable<AttachmentOption> Options(GameObject placed)
         {
-            if (placed == null) yield break;
-            foreach (var attachment in placed.GetComponentsInChildren<OrbitersAttachment>(true))
-            {
-                string settingsPath = PathFor(PrefabOf(attachment));
-                var definition = settingsPath != null ? Cached(settingsPath) : null;
-                if (definition == null) continue;
+            foreach (var (root, settingsPath, definition) in ItemsBelow(placed))
                 foreach (var setting in definition.settings)
                 {
-                    var option = setting != null && !string.IsNullOrEmpty(setting.label) ? Build(attachment.transform, settingsPath, setting) : null;
+                    var option = setting != null && !string.IsNullOrEmpty(setting.label) ? Build(root, settingsPath, setting) : null;
                     if (option != null) yield return option;
                 }
+        }
+
+        /// <summary>
+        /// The items below <paramref name="placed"/> that have a settings file: each placed item (its OrbitersAttachment), or
+        /// <paramref name="placed"/> itself when it is a prefab or a copy of one not attached yet (unless
+        /// <paramref name="attachedOnly"/>); with the file and what it says.
+        /// </summary>
+        internal static IEnumerable<(Transform root, string settingsPath, Definition definition)> ItemsBelow(GameObject placed, bool attachedOnly = false)
+        {
+            if (placed == null) yield break;
+            var attachments = placed.GetComponentsInChildren<OrbitersAttachment>(true);
+            var roots = attachments.Select(a => (a.transform, PrefabOf(a))).ToList();
+            if (attachments.Length == 0 && !attachedOnly)
+            {
+                string prefab = PrefabUtility.IsPartOfPrefabAsset(placed) ? AssetDatabase.GetAssetPath(placed)
+                    : PrefabUtility.IsOutermostPrefabInstanceRoot(placed) ? AssetDatabase.GetAssetPath(PrefabUtility.GetCorrespondingObjectFromSource(placed)) : null;
+                if (!string.IsNullOrEmpty(prefab)) roots.Add((placed.transform, prefab));
+            }
+            foreach (var (root, prefab) in roots)
+            {
+                string settingsPath = PathFor(prefab);
+                var definition = settingsPath != null ? Cached(settingsPath) : null;
+                if (definition != null) yield return (root, settingsPath, definition);
             }
         }
 
@@ -201,7 +242,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             built.Choose = index =>
             {
                 if (index < 0 || index >= options.Count) return;
-                Apply(root, settingsPath, options[index], shownByAny, setting.label);
+                Apply(root, settingsPath, options[index], shownByAny, setting.label, options);
             };
             return built;
         }
@@ -229,11 +270,19 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 if (index >= 0 && Mathf.Abs(renderer.GetBlendShapeWeight(index) - shape.weight) > 0.5f) return false;
             }
 
+            foreach (var swap in option.controllers ?? new List<ControllerSwap>())
+            {
+                var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AssetPath(settingsPath, swap?.controller));
+                var target = Find(root, swap?.@object);
+                if (controller != null && target != null && !FullControllerEntries(target).Any(e => e.controller == controller)) return false;
+            }
+
             return true;
         }
 
-        private static void Apply(Transform root, string settingsPath, Option option, List<string> shownByAny, string label)
+        private static void Apply(Transform root, string settingsPath, Option option, List<string> shownByAny, string label, IReadOnlyList<Option> others)
         {
+            SwapControllers(root, settingsPath, option, others, label);
             var show = option.show ?? new List<string>();
             var changes = new List<(GameObject target, bool active)>();
             foreach (var path in show)
@@ -271,7 +320,9 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         {
             if (root == null || path == null) return null;
             string clean = path.Trim().Trim('/');
-            return clean.Length == 0 || clean == "." ? root : root.Find(clean);
+            if (clean.Length == 0 || clean == ".") return root;
+            // Below the item's root only.
+            return clean.Split('/').Any(part => part == ".." || part == ".") ? null : root.Find(clean);
         }
 
         // An asset the file names: beside it, under Assets/ or Packages/, or by GUID.
@@ -299,7 +350,9 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         {
             string file = Path.GetFileName(settingsPath);
             if (definition.schema != Schema) problems.Add(file + ": schema " + definition.schema + " is not known (this Toolkit reads schema " + Schema + ").");
-            if (definition.settings.Count == 0) problems.Add(file + " lists no settings.");
+            UnknownFields(settingsPath, problems);
+            if (definition.settings.Count == 0 && !Declares(definition)) problems.Add(file + " lists no settings.");
+            CheckDeclarations(settingsPath, definition, prefab, problems);
             var labels = new HashSet<string>();
             foreach (var setting in definition.settings)
             {
@@ -310,7 +363,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 if (!string.IsNullOrEmpty(setting.type) && setting.type != Toggle && setting.type != Choice)
                     problems.Add(name + ": type is \"" + setting.type + "\" (use \"toggle\" or \"choice\").");
                 if (setting.IsToggle && Empty(setting.on) && Empty(setting.off))
-                    problems.Add(name + ": the switch changes nothing (give \"on\" a show, hide, materials or blendshapes list).");
+                    problems.Add(name + ": the switch changes nothing (give \"on\" a show, hide, materials, blendshapes or controllers list).");
                 var options = setting.Options();
                 if (!setting.IsToggle && options.Count < 2) problems.Add(name + ": a choice needs at least two options in \"choices\".");
                 var optionLabels = new HashSet<string>();
@@ -321,11 +374,39 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     else if (!optionLabels.Add(option.label ?? string.Empty)) problems.Add(where + ": two options have this label.");
                     CheckOption(settingsPath, prefab, option, where, problems);
                 }
+                CheckSwaps(settingsPath, prefab, name, options, problems);
+            }
+        }
+
+        // Options swap a controller for each other's: each has to name its own, the prefab's among them, or choosing one does nothing.
+        private static void CheckSwaps(string settingsPath, GameObject prefab, string name, List<Option> options, List<string> problems)
+        {
+            string Clean(string path) => (path ?? "").Trim().Trim('/') is var p && p == "." ? "" : p;
+            IEnumerable<ControllerSwap> Swaps(Option o) => (o.controllers ?? new List<ControllerSwap>()).Where(c => c != null);
+            // Two options that change nothing but the same controllers are one: the card could never tell them apart.
+            bool OnlySwaps(Option o) => Swaps(o).Any() && (o.show?.Count ?? 0) + (o.hide?.Count ?? 0) + (o.materials?.Count ?? 0) + (o.blendshapes?.Count ?? 0) == 0;
+            string Said(Option o) => string.Join("\n", Swaps(o).Select(c => Clean(c.@object) + "\t" + AssetPath(settingsPath, c.controller)).Distinct().OrderBy(c => c, StringComparer.Ordinal));
+            foreach (var alike in options.Where(OnlySwaps).GroupBy(Said).Where(g => g.Count() > 1))
+                problems.Add(name + ": " + string.Join(" and ", alike.Select(o => o.label)) + " name the same controller, so they do the same.");
+            foreach (var path in options.SelectMany(Swaps).Select(c => Clean(c.@object)).Distinct().ToList())
+            {
+                string said = path.Length == 0 ? "the prefab's root" : path;
+                var without = options.Where(o => !Swaps(o).Any(c => Clean(c.@object) == path)).ToList();
+                if (without.Count > 0)
+                    problems.Add(name + ": every option names the controller " + said + " plays with it (missing in " + string.Join(", ", without.Select(o => o.label)) + ").");
+                foreach (var option in options.Where(o => Swaps(o).Count(c => Clean(c.@object) == path) > 1))
+                    problems.Add(name + " › " + option.label + ": names more than one controller for " + said + ".");
+                var target = prefab != null ? Find(prefab.transform, path) : null;
+                var played = target != null ? FullControllerEntries(target).Select(e => e.controller).ToList() : new List<RuntimeAnimatorController>();
+                var named = options.SelectMany(Swaps).Where(c => Clean(c.@object) == path)
+                    .Select(c => AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AssetPath(settingsPath, c.controller))).Where(c => c != null).ToList();
+                if (played.Count > 0 && named.Count > 0 && !played.Any(named.Contains))
+                    problems.Add(name + ": none of its options names the controller " + said + " has in the prefab (" + string.Join(", ", played.Select(c => c.name).Distinct()) + ").");
             }
         }
 
         private static bool Empty(Option option) => option == null ||
-            (option.show?.Count ?? 0) + (option.hide?.Count ?? 0) + (option.materials?.Count ?? 0) + (option.blendshapes?.Count ?? 0) == 0;
+            (option.show?.Count ?? 0) + (option.hide?.Count ?? 0) + (option.materials?.Count ?? 0) + (option.blendshapes?.Count ?? 0) + (option.controllers?.Count ?? 0) == 0;
 
         private static void CheckOption(string settingsPath, GameObject prefab, Option option, string where, List<string> problems)
         {
@@ -352,6 +433,17 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 else if (renderer.sharedMesh == null || renderer.sharedMesh.GetBlendShapeIndex(shape.name ?? string.Empty) < 0)
                     problems.Add(where + ": " + shape.renderer + " has no blendshape \"" + shape.name + "\".");
                 if (shape.weight < 0f || shape.weight > 100f) problems.Add(where + ": blendshape weights go from 0 to 100.");
+            }
+
+            foreach (var swap in option.controllers ?? new List<ControllerSwap>())
+            {
+                if (swap == null) continue;
+                var target = root != null ? Find(root, swap.@object) : null;
+                if (root != null && target == null) problems.Add(where + ": no object \"" + swap.@object + "\" below " + prefab.name + ".");
+                else if (target != null && !FullControllerEntries(target).Any())
+                    problems.Add(where + ": " + (string.IsNullOrEmpty(swap.@object) ? prefab.name : swap.@object) + " has no VRCFury Full Controller with a controller to swap.");
+                if (AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AssetPath(settingsPath, swap.controller)) == null)
+                    problems.Add(where + ": no animator controller at " + swap.controller + ".");
             }
         }
     }

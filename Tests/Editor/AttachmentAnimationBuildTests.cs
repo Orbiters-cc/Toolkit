@@ -11,6 +11,7 @@ using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.PhysBone.Components;
@@ -97,6 +98,169 @@ public sealed class AttachmentAnimationBuildTests
         Object.DestroyImmediate(clip, true);
         Assert.That(build.Clips, Is.Empty);
         Assert.That(build.Owned.Any(o => o == null), Is.False);
+    }
+
+    // MCB's version step takes the build's copies before VRCFury (-10106), when a VRCFury avatar's descriptor has no FX
+    // yet; VRCFury then puts the FX it built there. An upload's short names renamed every object but the FX kept the old
+    // paths: no toggle of the avatar's clothing or props showed anything (buyer Rex, Ultirex V5 with optimization Big).
+    [Test] public void AControllerAddedAfterTheCopiesWereTakenFollowsTheObjectsMovedLater()
+    {
+        var copy = Object.Instantiate(avatar);
+        SceneManager.MoveGameObjectToScene(copy, scene);
+        builds.Add(copy);
+        var descriptor = copy.GetComponent<VRCAvatarDescriptor>();
+        var layers = descriptor.baseAnimationLayers;
+        layers[0].animatorController = null; layers[0].mask = null; layers[0].isDefault = true;
+        descriptor.baseAnimationLayers = layers;
+        AttachmentAnimationBuild.Prepare(copy);
+        // VRCFury's build: the FX goes on the descriptor.
+        layers = descriptor.baseAnimationLayers;
+        layers[0].animatorController = source; layers[0].isDefault = false;
+        descriptor.baseAnimationLayers = layers;
+
+        var build = AttachmentAnimationBuild.Prepare(copy);
+        var coat = copy.transform.Find("Coat");
+        coat.name = "a";
+        build.Moved(new[] { (coat, "Coat") });
+
+        var played = Controller(copy);
+        Assert.AreNotSame(source, played, "the controller that plays is the build's own");
+        Assert.That(AnimationUtility.GetCurveBindings(played.animationClips.Single()).Select(b => b.path), Is.EquivalentTo(new[] { "a/Sleeve", "a" }));
+        Assert.That(AnimationUtility.GetCurveBindings(clip).Select(b => b.path), Is.EquivalentTo(new[] { "Coat/Sleeve", "Coat" }), "the project's clip is unchanged");
+    }
+
+    // A step wraps a controller the build already copied in an override: the overriding clip is the one that plays, and the
+    // copy it wraps is left as it was.
+    [Test] public void AnOverridePutOverTheBuildsOwnCopyKeepsItsClips()
+    {
+        var copy = Object.Instantiate(avatar);
+        SceneManager.MoveGameObjectToScene(copy, scene);
+        builds.Add(copy);
+        AttachmentAnimationBuild.Prepare(copy);
+        var early = Controller(copy);
+        var replacement = new AnimationClip { name = "Replacement" };
+        AssetDatabase.CreateAsset(replacement, folder + "/late.anim");
+        AnimationUtility.SetEditorCurve(replacement, EditorCurveBinding.FloatCurve("Coat", typeof(GameObject), "m_IsActive"), AnimationCurve.Constant(0, 1, 1));
+        var late = new AnimatorOverrideController(early);
+        try
+        {
+            late[early.animationClips.Single()] = replacement;
+            var descriptor = copy.GetComponent<VRCAvatarDescriptor>();
+            var layers = descriptor.baseAnimationLayers;
+            layers[0].animatorController = late;
+            descriptor.baseAnimationLayers = layers;
+
+            var build = AttachmentAnimationBuild.Prepare(copy);
+            var coat = copy.transform.Find("Coat");
+            coat.name = "a";
+            build.Moved(new[] { (coat, "Coat") });
+
+            Assert.AreNotSame(early, Controller(copy));
+            var played = Clip(copy);
+            var binding = AnimationUtility.GetCurveBindings(played).Single();
+            Assert.AreEqual("a", binding.path);
+            Assert.AreEqual(1, AnimationUtility.GetEditorCurve(played, binding).Evaluate(0), "the override's value plays");
+            Assert.AreEqual(2, AnimationUtility.GetCurveBindings(early.animationClips.Single()).Length, "the wrapped copy keeps its own clip");
+            Assert.That(AnimationUtility.GetCurveBindings(replacement).Select(b => b.path), Is.EquivalentTo(new[] { "Coat" }), "the project's clip is unchanged");
+        }
+        finally { Object.DestroyImmediate(late); }
+    }
+
+    // The warnings about an item's own Animator (other tools may log meanwhile).
+    private static List<string> SaidDuring(Action action)
+    {
+        var said = new List<string>();
+        Application.LogCallback log = (message, _, type) => { if (type == LogType.Warning && message.Contains("own Animator")) said.Add(message); };
+        Application.logMessageReceived += log;
+        try { action(); }
+        finally { Application.logMessageReceived -= log; }
+        return said;
+    }
+
+    // What a nested Animator played before a step gave it another controller is not said to be lost.
+    [Test] public void OnlyWhatTheAnimatorStillPlaysIsSaid()
+    {
+        var copy = Object.Instantiate(avatar);
+        SceneManager.MoveGameObjectToScene(copy, scene);
+        builds.Add(copy);
+        var item = Child(copy.transform, "Pants");
+        var leg = Child(item, "Leg");
+        var before = new AnimationClip { name = "Leg wave" };
+        AssetDatabase.CreateAsset(before, folder + "/leg.anim");
+        AnimationUtility.SetEditorCurve(before, EditorCurveBinding.FloatCurve("Leg", typeof(Transform), "m_LocalPosition.x"), AnimationCurve.Constant(0, 1, .3f));
+        var old = AnimatorController.CreateAnimatorControllerAtPath(folder + "/old.controller");
+        old.layers[0].stateMachine.AddState("Wave").motion = before;
+        var animator = item.gameObject.AddComponent<Animator>();
+        animator.runtimeAnimatorController = old;
+        AttachmentAnimationBuild.Prepare(copy);
+        var empty = AnimatorController.CreateAnimatorControllerAtPath(folder + "/empty.controller");
+        empty.layers[0].stateMachine.AddState("Nothing");
+        animator.runtimeAnimatorController = empty;
+        var build = AttachmentAnimationBuild.Prepare(copy);
+        leg.SetParent(copy.transform.Find("Bone"), false);
+        item.name = "a";
+        Assert.IsEmpty(SaidDuring(() => build.Moved(new[] { (item, "Pants") })));
+    }
+
+    // An item with an Animator of its own (the Rexouium Hoodie's "Hoodie FX") and a VRCFury Armature Link: MCB's version
+    // step took the build's copies before VRCFury (-10106), VRCFury then moved the hood's bones out of the item onto the
+    // avatar's, and the upload's short names stopped the whole upload ("An attachment moved an animated object outside its
+    // nested Animator"). The item's own Animator can't reach those bones any more (it couldn't without the short names
+    // either): their curves keep their paths, everything else is renamed.
+    [Test] public void ABoneAnotherStepMovedOutOfAnItemsOwnAnimatorNeverStopsTheRenames()
+    {
+        var copy = Object.Instantiate(avatar);
+        SceneManager.MoveGameObjectToScene(copy, scene);
+        builds.Add(copy);
+        var item = Child(copy.transform, "Hoodie");
+        var hood = Child(Child(item, "Armature"), "Hood");
+        var itemClip = new AnimationClip { name = "Hood up" };
+        AssetDatabase.CreateAsset(itemClip, folder + "/hood.anim");
+        AnimationUtility.SetEditorCurve(itemClip, EditorCurveBinding.FloatCurve("Armature/Hood", typeof(Transform), "m_LocalPosition.y"), AnimationCurve.Constant(0, 1, .1f));
+        AnimationUtility.SetEditorCurve(itemClip, EditorCurveBinding.FloatCurve("Armature", typeof(GameObject), "m_IsActive"), AnimationCurve.Constant(0, 1, 1));
+        var itemController = AnimatorController.CreateAnimatorControllerAtPath(folder + "/hoodie.controller");
+        itemController.layers[0].stateMachine.AddState("Up").motion = itemClip;
+        item.gameObject.AddComponent<Animator>().runtimeAnimatorController = itemController;
+
+        var build = AttachmentAnimationBuild.Prepare(copy);
+        // VRCFury's Armature Link: the hood bone goes onto the avatar's bone.
+        hood.SetParent(copy.transform.Find("Bone"), true);
+        // Short names.
+        var coat = copy.transform.Find("Coat");
+        coat.name = "a";
+        var armature = item.Find("Armature");
+        armature.name = "b";
+        item.name = "c";
+        // Said once, with the names the person knows.
+        LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Hoodie's own Animator animates Hood, which now follows the avatar's bones outside it"));
+        Assert.DoesNotThrow(() => build.Moved(new[] { (coat, "Coat"), (armature, "Hoodie/Armature"), (item, "Hoodie") }));
+        Assert.IsEmpty(SaidDuring(() => build.Moved(new[] { (coat, "Coat") })), "said once");
+
+        var played = (AnimatorController)item.GetComponent<Animator>().runtimeAnimatorController;
+        Assert.AreNotSame(itemController, played, "the item's Animator plays the build's copy");
+        Assert.That(AnimationUtility.GetCurveBindings(played.animationClips.Single()).Select(b => b.path), Is.EquivalentTo(new[] { "Armature/Hood", "b" }),
+            "the bone out of reach keeps its path; the renamed object is followed");
+        Assert.That(AnimationUtility.GetCurveBindings(Clip(copy)).Select(b => b.path), Is.EquivalentTo(new[] { "a/Sleeve", "a" }), "the avatar's FX is renamed");
+        Assert.That(AnimationUtility.GetCurveBindings(itemClip).Select(b => b.path), Is.EquivalentTo(new[] { "Armature/Hood", "Armature" }), "the project's clip is unchanged");
+    }
+
+    // An attachment this Toolkit moves out of an Animator of its own: the upload goes on, saying which animations stop.
+    [Test] public void AnAttachmentMovedOutOfItsOwnAnimatorIsSaidAndBuilds()
+    {
+        var itemClip = new AnimationClip { name = "Sleeve wave" };
+        AssetDatabase.CreateAsset(itemClip, folder + "/wave.anim");
+        AnimationUtility.SetEditorCurve(itemClip, EditorCurveBinding.FloatCurve("Sleeve", typeof(Transform), "m_LocalPosition.x"), AnimationCurve.Constant(0, 1, .3f));
+        var itemController = AnimatorController.CreateAnimatorControllerAtPath(folder + "/coat.controller");
+        itemController.layers[0].stateMachine.AddState("Wave").motion = itemClip;
+        accessory.gameObject.AddComponent<Animator>().runtimeAnimatorController = itemController;
+        LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Coat's own Animator animates Sleeve, which now follows the avatar's bones outside it"));
+
+        GameObject copy = null;
+        Assert.DoesNotThrow(() => copy = Build());
+
+        Assert.True(Sleeve(copy).IsChildOf(copy.transform.Find("Bone")), "the sleeve follows its bone");
+        var played = (AnimatorController)copy.transform.Find("Coat").GetComponent<Animator>().runtimeAnimatorController;
+        Assert.That(AnimationUtility.GetCurveBindings(played.animationClips.Single()).Select(b => b.path), Is.EquivalentTo(new[] { "Sleeve" }));
     }
 
     [Test] public void MovesOnlyTheBuildCopyWithoutAddingConstraintsAndKeepsScaleFollowing()

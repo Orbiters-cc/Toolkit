@@ -108,16 +108,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Its place: unfreezing measures where it is from each source (the animator sets its home's back to 0).
             var place = Child(root, "Place");
             var hold = place.gameObject.AddComponent<VRCParentConstraint>();
-            hold.Sources.Add(new VRCConstraintSource(home, 1));
-            hold.Sources.Add(new VRCConstraintSource(n4n0.Find(ScreenGrip(false) + "/" + Carry), 0));
-            hold.Sources.Add(new VRCConstraintSource(n4n0.Find(ScreenGrip(true) + "/" + Carry), 0));
-            hold.Sources.Add(new VRCConstraintSource(null, 0));
+            hold.Sources.Add(new VRCConstraintSource(home, 1, Vector3.zero, Vector3.zero));
+            hold.Sources.Add(new VRCConstraintSource(n4n0.Find(ScreenGrip(false) + "/" + Carry), 0, Vector3.zero, Vector3.zero));
+            hold.Sources.Add(new VRCConstraintSource(n4n0.Find(ScreenGrip(true) + "/" + Carry), 0, Vector3.zero, Vector3.zero));
+            hold.Sources.Add(new VRCConstraintSource(null, 0, Vector3.zero, Vector3.zero));
             hold.IsActive = true; hold.Locked = true; hold.RebakeOffsetsWhenUnfrozen = true;
             // The pickup: a short chain under the card's middle that anyone grabs; it moves nothing by itself (the place
             // follows its grip while someone else holds it, the grab base then frozen).
             var basis = Child(root, "Grab base");
             var follow = basis.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(place, 1));
+            follow.Sources.Add(new VRCConstraintSource(place, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             var bone = Child(basis, "Bone");
             var grip = Child(bone, "Grip"); grip.localPosition = Vector3.up * .02f;
@@ -153,7 +153,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var hand = Child(hands, "Hand " + (right ? "R" : "L"));
                 // Held to the hand (sources set by Bind).
                 var handHold = hand.gameObject.AddComponent<VRCParentConstraint>();
-                handHold.Sources.Add(new VRCConstraintSource(null, 1));
+                handHold.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
                 handHold.IsActive = true; handHold.Locked = true;
                 var receiver = hand.gameObject.AddComponent<VRCContactReceiver>();
                 receiver.shapeType = ContactBase.ShapeType.Sphere; receiver.radius = CardHandRadius;
@@ -193,7 +193,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Undo.RecordObjects(new Object[] { hand, hold }, "Fit N4N0 card hands");
                 if (wrist == null)
                 {
-                    hold.Sources[0] = new VRCConstraintSource(null, 1);
+                    hold.Sources[0] = new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero);
                     hand.gameObject.SetActive(false);
                     continue;
                 }

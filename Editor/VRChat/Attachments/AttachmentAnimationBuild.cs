@@ -24,11 +24,18 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         private readonly GameObject root;
         private readonly Dictionary<Transform, Original> original = new Dictionary<Transform, Original>();
         private readonly List<Graph> graphs = new List<Graph>();
+        // Every graph's copies (the build's own objects, copied or changed in place): one graph's are never another's to take.
+        private readonly HashSet<Object> copies = new HashSet<Object>();
         private readonly Dictionary<Transform, List<Transform>> activationCopies = new Dictionary<Transform, List<Transform>>();
+        // Objects a nested Animator's clips animate that a step moved out of its reach, with that animator's object.
+        private readonly HashSet<(Transform AnimatorRoot, Transform Target, AnimationClip Clip)> unreachable = new HashSet<(Transform, Transform, AnimationClip)>();
+        // Each object's name when the build first saw it, for what is said to the person.
+        private readonly Dictionary<Transform, string> names = new Dictionary<Transform, string>();
+        // The nested Animators that was said about: once each.
+        private readonly HashSet<Transform> said = new HashSet<Transform>();
         private string assetPath, meshesPath;
         private AnimatorController container;
         private AttachmentBuildMeshes meshes;
-        private bool cloned;
         // Raised whenever a graph or a copy is added: the lists below are made again only then.
         private int version;
         private int listed = -1;
@@ -92,11 +99,15 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 };
         }
 
+        /// <summary>
+        /// The build's own copies of the avatar's animations, taken the first time a step asks. Each later ask takes in the
+        /// controllers a step put on the avatar since (VRCFury's, built after a step that ran before it took the copies):
+        /// what the steps after rename, move or merge then reaches the controllers that play.
+        /// </summary>
         public static AttachmentAnimationBuild Prepare(GameObject avatar)
         {
             var build = For(avatar);
-            if (build.cloned) return build;
-            try { build.CloneControllers(); build.cloned = true; return build; }
+            try { build.CloneControllers(); return build; }
             catch { build.Release(); throw; }
         }
 
@@ -140,46 +151,61 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             return build;
         }
 
+        // Copies what the avatar plays and the build doesn't own yet, each animator's in a graph of its own: its paths are
+        // those of the hierarchy now, which what a step added since binds (a graph taken earlier knows the paths of then).
         private void CloneControllers()
         {
+            // Override controllers first: copying what they wrap where it is would change the clips their overrides name.
+            CloneControllers(value => value is AnimatorOverrideController);
+            CloneControllers(value => !(value is AnimatorOverrideController));
+        }
+
+        private void CloneControllers(Func<Object, bool> takes)
+        {
+            bool New(Object value) => value != null && !copies.Contains(value) && takes(value);
             var byRoot = new Dictionary<Transform, Graph>();
-            Func<Transform, Graph> graphFor = t =>
+            Graph GraphFor(Transform t)
             {
                 if (!byRoot.TryGetValue(t, out var graph))
                 {
                     graph = new Graph(this, t);
                     byRoot[t] = graph;
+                    foreach (var below in t.GetComponentsInChildren<Transform>(true)) names.TryAdd(below, below.name);
                     graphs.Add(graph);
                     version++;
                 }
                 return graph;
-            };
+            }
             foreach (var descriptor in root.GetComponentsInChildren<VRCAvatarDescriptor>(true))
             {
-                var graph = graphFor(descriptor.transform);
-                descriptor.baseAnimationLayers = CloneLayers(descriptor.baseAnimationLayers, graph);
-                descriptor.specialAnimationLayers = CloneLayers(descriptor.specialAnimationLayers, graph);
+                bool Adopts(VRCAvatarDescriptor.CustomAnimLayer[] layers) =>
+                    layers != null && layers.Any(l => !l.isDefault && New(l.animatorController) || New(l.mask));
+                if (!Adopts(descriptor.baseAnimationLayers) && !Adopts(descriptor.specialAnimationLayers)) continue;
+                var graph = GraphFor(descriptor.transform);
+                descriptor.baseAnimationLayers = CloneLayers(descriptor.baseAnimationLayers, graph, New);
+                descriptor.specialAnimationLayers = CloneLayers(descriptor.specialAnimationLayers, graph, New);
             }
             foreach (var animator in root.GetComponentsInChildren<Animator>(true))
-                if (animator.runtimeAnimatorController != null)
-                    animator.runtimeAnimatorController = (RuntimeAnimatorController)graphFor(animator.transform).Clone(animator.runtimeAnimatorController);
+                if (New(animator.runtimeAnimatorController))
+                    animator.runtimeAnimatorController = (RuntimeAnimatorController)GraphFor(animator.transform).Clone(animator.runtimeAnimatorController);
             // Legacy Animation components play their clips from their own object too.
             foreach (var animation in root.GetComponentsInChildren<Animation>(true))
-                if (LegacyAnimationClips.Of(animation).Count > 0)
+                if (LegacyAnimationClips.Of(animation).Any(New))
                 {
-                    var graph = graphFor(animation.transform);
-                    LegacyAnimationClips.Replace(animation, clip => (AnimationClip)graph.Clone(clip));
+                    var graph = GraphFor(animation.transform);
+                    LegacyAnimationClips.Replace(animation, clip => New(clip) ? (AnimationClip)graph.Clone(clip) : clip);
                 }
         }
 
-        private static VRCAvatarDescriptor.CustomAnimLayer[] CloneLayers(VRCAvatarDescriptor.CustomAnimLayer[] source, Graph graph)
+        private static VRCAvatarDescriptor.CustomAnimLayer[] CloneLayers(VRCAvatarDescriptor.CustomAnimLayer[] source, Graph graph, Func<Object, bool> isNew)
         {
             if (source == null) return null;
             var layers = (VRCAvatarDescriptor.CustomAnimLayer[])source.Clone();
             for (int i = 0; i < layers.Length; i++)
             {
-                if (!layers[i].isDefault) layers[i].animatorController = (RuntimeAnimatorController)graph.Clone(layers[i].animatorController);
-                layers[i].mask = (AvatarMask)graph.Clone(layers[i].mask);
+                if (!layers[i].isDefault && isNew(layers[i].animatorController))
+                    layers[i].animatorController = (RuntimeAnimatorController)graph.Clone(layers[i].animatorController);
+                if (isNew(layers[i].mask)) layers[i].mask = (AvatarMask)graph.Clone(layers[i].mask);
             }
             return layers;
         }
@@ -244,6 +270,26 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     if (target != null && !string.IsNullOrEmpty(formerPath)) graph.Alias(target, formerPath, root.transform);
             var index = Build.BuildContext.Of(root)?.Clips;
             using (Edits()) foreach (var graph in graphs) graph.Rewrite(activationCopies, index);
+            SayUnreachable();
+        }
+
+        // Each nested Animator still on the copy whose clips of now animate objects a step moved out of its reach: said once, with the
+        // names the objects had before the build shortened them. One VRCFury took off the copy plays nothing here: its
+        // animations are in the avatar's layers, or were never going to play.
+        private void SayUnreachable()
+        {
+            string Name(Transform t) => names.TryGetValue(t, out var name) ? name : t.name;
+            foreach (var group in unreachable.Where(u => u.AnimatorRoot != null && u.Target != null).GroupBy(u => u.AnimatorRoot))
+            {
+                var played = new HashSet<Object>();
+                if (group.Key.TryGetComponent(out Animator animator) && animator.runtimeAnimatorController != null) played.UnionWith(animator.runtimeAnimatorController.animationClips);
+                if (group.Key.TryGetComponent(out Animation animation)) played.UnionWith(LegacyAnimationClips.Of(animation));
+                var lost = group.Where(u => u.Clip != null && played.Contains(u.Clip)).Select(u => Name(u.Target)).Distinct().ToList();
+                if (lost.Count == 0 || !said.Add(group.Key)) continue;
+                Debug.LogWarning("[Orbiters] " + Name(group.Key) + "'s own Animator animates " + string.Join(", ", lost.Take(5)) + (lost.Count > 5 ? " and " + (lost.Count - 5) + " more" : "") +
+                                 ", which now follow" + (lost.Count == 1 ? "s" : "") + " the avatar's bones outside it: those animations don't play in VRChat. " +
+                                 "Put them in the avatar's playable layers (a VRCFury Full Controller, for one) to keep them. The upload goes on.");
+            }
         }
 
         private void Persist(Object value)
@@ -356,6 +402,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 }
             }
             using (Edits()) foreach (var graph in graphs) graph.Rewrite(activationCopies, index);
+            SayUnreachable();
         }
 
         private void AddCopy(Transform originalTransform, Transform copy)
@@ -413,20 +460,29 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             private readonly PathSnapshot paths;
             private readonly Dictionary<AnimationClip, AnimationClip> overrides = new Dictionary<AnimationClip, AnimationClip>();
             internal readonly Dictionary<Object, Object> Copies = new Dictionary<Object, Object>();
-            internal Graph(AttachmentAnimationBuild owner, Transform animatorRoot)
+            // An override controller's graph: everything in it is copied, the build's own objects included. What it wraps may
+            // be a controller the build copied earlier, or one still played without the overrides.
+            private readonly bool flattens;
+            internal Graph(AttachmentAnimationBuild owner, Transform animatorRoot, bool flattens = false)
             {
-                this.owner = owner; this.animatorRoot = animatorRoot;
+                this.owner = owner; this.animatorRoot = animatorRoot; this.flattens = flattens;
                 paths = PathSnapshot.Of(animatorRoot);
+                if (!flattens) return;
+                // Clips copied earlier may still bind where an object was then: they keep reaching it from here.
+                foreach (var earlier in owner.graphs.Where(g => g.animatorRoot == animatorRoot).ToList())
+                    foreach (var (target, formerPath) in earlier.paths.Moves()) paths.Alias(target, formerPath);
             }
             internal Object Clone(Object source)
             {
                 if (source == null) return null;
                 if (Copies.TryGetValue(source, out var existing)) return existing;
+                // Another graph's copy (a controller taken in later playing a clip copied earlier): changed by that graph only.
+                if (!flattens && owner.copies.Contains(source)) return source;
                 if (source is AnimatorOverrideController overrideController)
                 {
                     // Each override graph needs its own clip copies. Flatten it so later blendshape linking operates
                     // on the clips that will actually play, rather than on a base clip hidden by an override.
-                    var graph = new Graph(owner, animatorRoot);
+                    var graph = new Graph(owner, animatorRoot, flattens: true);
                     owner.graphs.Add(graph);
                     owner.version++;
                     RuntimeAnimatorController current = overrideController;
@@ -440,6 +496,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     }
                     var flattened = graph.Clone(current);
                     Copies.Add(source, flattened);
+                    owner.copies.Add(flattened);
                     owner.version++;
                     return flattened;
                 }
@@ -449,9 +506,10 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 // Already this build's own (VRCFury's working copies, this cache): changed where it is, only the project's
                 // assets below it copied. VRCFury's later steps keep using the controllers it made instead of copying them
                 // whole again, and a big avatar's controllers aren't copied twice.
-                if (template == source && Writable(source))
+                if (!flattens && template == source && Writable(source))
                 {
                     Copies.Add(source, source);
+                    owner.copies.Add(source);
                     owner.version++;
                     if (source is AnimatorController ownController)
                     {
@@ -476,6 +534,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 EditorUtility.CopySerialized(template, copy);
                 copy.name = source.name;
                 Copies.Add(source, copy);
+                owner.copies.Add(copy);
                 owner.version++;
                 owner.Persist(copy);
                 Remap(template, copy);
@@ -565,12 +624,15 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             // removed with a menu item left out of the upload), and a destroyed copy has nothing left to rewrite.
             internal IEnumerable<T> Live<T>() where T : Object => Copies.Values.OfType<T>().Where(v => v != null);
 
-            private string NewPath(string path)
+            // Where an animated object is now, from this graph's animator. An object a step moved out of a nested Animator
+            // (VRCFury's Armature Link puts an item's bones on the avatar's) is out of that animator's reach whatever its path
+            // says: its bindings keep the path they had, which plays nothing, as the build without this step would.
+            private string NewPath(string path, AnimationClip clip = null)
             {
                 if (!paths.TryGet(path, out var target) || target == null) return path;
-                if (!(target == animatorRoot || target.IsChildOf(animatorRoot)))
-                    throw new InvalidOperationException("An attachment moved an animated object outside its nested Animator. Put this accessory's animations in the avatar's playable layers before building.");
-                return AnimationUtility.CalculateTransformPath(target, animatorRoot);
+                if (target == animatorRoot || target.IsChildOf(animatorRoot)) return AnimationUtility.CalculateTransformPath(target, animatorRoot);
+                if (clip != null) owner.unreachable.Add((animatorRoot, target, clip));
+                return path;
             }
             // A clip's bindings: from the build's index when there is one.
             private static EditorCurveBinding[] Floats(AnimationClip clip, AnimationIndex index) =>
@@ -601,7 +663,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     foreach (var binding in Floats(clip, clipIndex))
                     {
                         var moved = binding;
-                        moved.path = NewPath(binding.path);
+                        moved.path = NewPath(binding.path, clip);
                         var proxies = (binding.type == typeof(Transform) || binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive") &&
                                       paths.TryGet(binding.path, out var target) && activationCopies.TryGetValue(target, out var copies)
                             ? copies.Where(p => p.IsChildOf(animatorRoot)).ToList() : null;
@@ -623,7 +685,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     foreach (var binding in clipIndex != null ? clipIndex.Bindings(clip).Objects : AnimationUtility.GetObjectReferenceCurveBindings(clip))
                     {
                         var moved = binding;
-                        moved.path = NewPath(binding.path);
+                        moved.path = NewPath(binding.path, clip);
                         if (moved.path != binding.path) objects.Add((binding, moved, AnimationUtility.GetObjectReferenceCurve(clip, binding)));
                     }
                     if (removed.Count == 0 && added.Count == 0 && objects.Count == 0) continue;

@@ -119,7 +119,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var home = Child(gaze, "Screen home");
             home.localPosition = ScreenHomeFromEyes;
             var face = home.gameObject.AddComponent<VRCAimConstraint>();
-            face.Sources.Add(new VRCConstraintSource(gaze, 1));
+            face.Sources.Add(new VRCConstraintSource(gaze, 1, Vector3.zero, Vector3.zero));
             face.AimAxis = Vector3.back; face.UpAxis = Vector3.up; face.WorldUp = VRCConstraintBase.WorldUpType.SceneUp;
             face.IsActive = true; face.Locked = true;
             // The palms' carry frames: in the middle of each palm, facing the head, upright as the avatar stands.
@@ -128,11 +128,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             {
                 var grip = Child(grips, (right ? "Right" : "Left") + " grip");
                 var follow = grip.gameObject.AddComponent<VRCParentConstraint>();
-                follow.Sources.Add(new VRCConstraintSource(null, 1));
+                follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
                 follow.IsActive = true; follow.Locked = true;
                 var carry = Child(grip, Carry);
                 var aim = carry.gameObject.AddComponent<VRCAimConstraint>();
-                aim.Sources.Add(new VRCConstraintSource(gaze, 1));
+                aim.Sources.Add(new VRCConstraintSource(gaze, 1, Vector3.zero, Vector3.zero));
                 aim.AimAxis = Vector3.back; aim.UpAxis = Vector3.up;
                 aim.WorldUp = VRCConstraintBase.WorldUpType.ObjectRotationUp; aim.WorldUpTransform = head; aim.WorldUpVector = Vector3.up;
                 aim.IsActive = true; aim.Locked = true;
@@ -141,35 +141,35 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The target: the home, frozen where it was while the screen glides to it (unfrozen, the home again).
             var syncedFrame = Child(head, "Screen synced frame");
             var at = syncedFrame.gameObject.AddComponent<VRCPositionConstraint>();
-            at.Sources.Add(new VRCConstraintSource(gaze, 1));
+            at.Sources.Add(new VRCConstraintSource(gaze, 1, Vector3.zero, Vector3.zero));
             at.IsActive = true; at.Locked = true;
             var level = syncedFrame.gameObject.AddComponent<VRCAimConstraint>();
-            level.Sources.Add(new VRCConstraintSource(n4n0.Find(GazePoint), 1));
+            level.Sources.Add(new VRCConstraintSource(n4n0.Find(GazePoint), 1, Vector3.zero, Vector3.zero));
             level.AimAxis = Vector3.forward; level.UpAxis = Vector3.up; level.WorldUp = VRCConstraintBase.WorldUpType.SceneUp;
             level.IsActive = true; level.Locked = true;
             var syncedPlace = Child(syncedFrame, "Place");
             syncedPlace.localPosition = ScreenHomeFromEyes + new Vector3(0, .06f, 0);
             var turned = syncedPlace.gameObject.AddComponent<VRCAimConstraint>();
-            turned.Sources.Add(new VRCConstraintSource(gaze, 1));
+            turned.Sources.Add(new VRCConstraintSource(gaze, 1, Vector3.zero, Vector3.zero));
             turned.AimAxis = Vector3.back; turned.UpAxis = Vector3.up; turned.WorldUp = VRCConstraintBase.WorldUpType.SceneUp;
             turned.IsActive = true; turned.Locked = true;
             var target = Child(shown, "Screen target");
             var aim = target.gameObject.AddComponent<VRCParentConstraint>();
-            aim.Sources.Add(new VRCConstraintSource(home, 1));
-            aim.Sources.Add(new VRCConstraintSource(syncedPlace, 0));
+            aim.Sources.Add(new VRCConstraintSource(home, 1, Vector3.zero, Vector3.zero));
+            aim.Sources.Add(new VRCConstraintSource(syncedPlace, 0, Vector3.zero, Vector3.zero));
             aim.IsActive = true; aim.Locked = true;
             // The place: unfreezing measures each source's offset where it is; the animator sets the target's back to 0.
             var place = Child(shown, "Screen place");
             var hold = place.gameObject.AddComponent<VRCParentConstraint>();
-            hold.Sources.Add(new VRCConstraintSource(target, 1));
-            hold.Sources.Add(new VRCConstraintSource(carries[0], 0));
-            hold.Sources.Add(new VRCConstraintSource(carries[1], 0));
+            hold.Sources.Add(new VRCConstraintSource(target, 1, Vector3.zero, Vector3.zero));
+            hold.Sources.Add(new VRCConstraintSource(carries[0], 0, Vector3.zero, Vector3.zero));
+            hold.Sources.Add(new VRCConstraintSource(carries[1], 0, Vector3.zero, Vector3.zero));
             hold.IsActive = true; hold.Locked = true; hold.RebakeOffsetsWhenUnfrozen = true;
             // The glide: the place, or the target while gliding back.
             var glide = Child(shown, "Screen glide");
             var blend = glide.gameObject.AddComponent<VRCParentConstraint>();
-            blend.Sources.Add(new VRCConstraintSource(place, 1));
-            blend.Sources.Add(new VRCConstraintSource(target, 0));
+            blend.Sources.Add(new VRCConstraintSource(place, 1, Vector3.zero, Vector3.zero));
+            blend.Sources.Add(new VRCConstraintSource(target, 0, Vector3.zero, Vector3.zero));
             blend.IsActive = true; blend.Locked = true;
             return glide;
         }

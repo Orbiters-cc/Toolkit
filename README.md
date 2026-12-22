@@ -1,5 +1,13 @@
 # Orbiters Toolkit
 
+## 0.5.29 — 2026-12-22
+
+- Fixed: an upload stopped with "ShortNames failed (An attachment moved an animated object outside its nested Animator…)" when an item with an Animator of its own (a hoodie prefab with a VRCFury Armature Link) had bones moved onto the avatar's by another step, with My Avatar's optimization on Big. Its own Animator can't play those objects any more in VRChat: while that Animator is still on the uploaded avatar, the build says so in one Console line per item ("…'s own Animator animates …, which now follows the avatar's bones outside it: those animations don't play in VRChat…") and goes on; the renames reach every other controller as before.
+- **Item settings can declare what an item needs at install** (each documented in Orbiters' documentation, Item settings, checked when the creator packages the item, inert for items that declare none, and only ever about the item's own objects and the avatar's bones): `heldInHand` (held in either palm along the hand, sized to it, with a desktop anchor before the eyes), `fitToBody` (contacts made for a 1.6 m avatar, placed and sized to the avatar's body), `keepOne` (contacts an upload leaves out when another one with the same settings over the same place, shown and enabled in the upload, already does the same: the first stays, `ItemKeepOneStep` before VRCFury) and, on an option, `controllers` (the controller a VRCFury Full Controller of the item plays with that option). A file's unknown or misspelt fields are named at packaging. An item's object paths never go above its root ("..").
+- The avatar gun is no longer part of the Toolkit: `AvatarGunInstaller`, its beam shader, `AvatarGunReceiverStep` and their tests are gone, and the gun's builder lives with the gallery item's sources. What it needed from the Toolkit is the item settings above. N4N0 keeps its receiver for props that hit (`N4N0Installer.AddPropHitReceiver`, `PropHit`, `PropHitTag`; same contract names), fitted by the shared `HeldPropRig.FitToBody`; `HeldPropRig.Eyes`, `BodySize`, `HandFrame` and `SourceAt` are N4N0's and the items' shared measures of the avatar. An avatar gun 1.0.0 already on an avatar keeps working as it was fitted, without its card's Hand option, and its receiver is kept beside N4N0's at upload (both report the same touches). Added after this release, 1.0.0 is no longer fitted to the hand: the gun's 1.1.0, which declares its fitting in its item settings, goes with this release.
+- The Toolkit compiles again with VRChat SDK 3.7.0, the oldest the Orbiters tools support: VRC constraint sources are given their offsets (3.7.0 has no optional ones; 63 places, N4N0 and the hand screen among them). Checked by compiling every shipped assembly of the Toolkit, My Avatar, MCB and Mixer against SDKs 3.7.0, 3.7.6, 3.8.1, 3.10.2, 3.10.3 and 3.10.6. The `ORBITERS_VRCSDK_3_10_3_OR_NEWER` define is gone with the gun.
+- Fixed: on an avatar with a custom base installed by MCB, an upload with My Avatar's optimization on Big uploaded clothing, props and the avatar's own parts whose toggles no longer did anything ("all my clothing is gone" while Play Mode was fine). MCB's version step takes the build's own copies of the animations before VRCFury, and the build kept only those: the FX VRCFury built afterwards was never taken in, so the short names renamed every object while the FX kept the old names, and the toggled meshes merged into others kept toggles that played nowhere. `AttachmentAnimationBuild.Prepare` now takes in, each time a step asks, the controllers put on the avatar since (each animator's in a graph with the paths of then), so renames, moves and merges reach the controllers that play. An override controller a step puts over one of the build's copies keeps its own clips.
+
 ## 0.5.28 — 2026-12-21
 
 - Two new looks in the photoshoot's Effects, after Comic halftone: **Ink bleed** turns the shot's dark parts into ink soaked into paper, ragged at the edges, with the paper's fibres showing (Bleed, Ink, Paper grain); **Pencil** shades the tones with cross-hatched strokes and draws the edges as lines (Hatching, Outlines, Darkness). Each has four ink and paper pairs: black, navy or violet ink, or light lines on dark paper. They scale with the shot, so the live preview and a 4K capture look alike, and they are saved with the photoshoot's setup and sent to N4N0's photoshoot. N4N0's photo editor draws the same looks from the same settings. Nothing of them is drawn while they are off.
@@ -1636,46 +1644,16 @@ sync value.
   that bone is long); N4N0's options changing gives an older screen its pointers. Finger contacts no longer touch the
   screen. Shared files in `N4N0/Screen 6` (revision 6), options in `N4N0/Menu 10`.
 
-## Avatar gun
+## Hit by a prop (N4N0's receiver)
 
-`AvatarGunInstaller` builds the avatar gun (Orbiters contracts' `Docs/avatar-gun.md`), a My Avatar gallery item:
-`CreatePrefab(folder)` writes the prefab, its controller, menu, parameters, mesh, materials, beam shader and icons into a
-fresh folder, and `Bind` (an attachment hook) fits it to the avatar it is placed on. Its wearer points it at another
-player and pulls the trigger; that player's Orbiters - N4N0 changes their avatar to the public avatar the gun is loaded
-with (Orbiters - N4N0 picks it, reports the shot and the hit, and asks the hit player's settings).
-
-- **The model**: a small toy ray gun in N4N0's look, one mesh in VRChat's mobile Standard Lite: black, thin white strokes,
-  N4N0's black ball at the back with its two eyes on the wearer, three finned rings, a flared bell and an emitter (a ring
-  and a lens) that is dim while unloaded and glows N4N0's green while `AvatarGun/Loaded` is on (the second material slot,
-  swapped by the animator). The beam is a second, skinned mesh from the muzzle to the ray's end (shader "Avatar gun beam",
-  copied into the item's folder; viewers who hide custom shaders see none). No light, no sound.
-- **Holding**: `AvatarGun/Out` (the menu's **Avatar gun** toggle, or Orbiters - N4N0) puts it in the right palm, its
-  barrel along the hand (wrist to middle knuckle) and its top on the index's side, sized by the hand; in desktop mode
-  (`VRMode` 0) it hangs low and to the right before the eyes, on the head bone, so it aims where its owner looks. The
-  card's **Hand** option holds it in the left hand (its Full Controller takes the left hand's controller from
-  `Assets/Orbiters/Avatar gun/Hands 1`; no synced bit).
-- **Trigger**: the gun hand's fist (`GestureRight` 1) squeezed past 0.5, let go below 0.4 (or `AvatarGun/Pull`, set by
-  Orbiters - N4N0 in desktop mode). Taking the gun out, and each shot, want the trigger let go first. A loaded gun raises
-  `AvatarGun/Fire` (synced, the owner's local parameter driver) for 0.25 s, then keeps it off for 0.75 s; an unloaded one
-  only clicks (a twitch, its owner's alone).
-- **The shot**: every copy of the avatar follows the synced Fire, with nothing on the way reading IsLocal: the hit is
-  seen on the hit player's client, by the shooter's copy. A `VRCRaycast` (component version 1.1, which also meets remote
-  players' trigger colliders and the local player's capsule) from the muzzle, 20 m, worlds and players, unscaled, moves
-  `Gun/Muzzle/Hit`, whose 5 cm sphere sender (tag `OrbitersAvatarGun`, not local) is on during Fire; a capsule sender
-  covers the muzzle's first 1.5 m for a ray that starts inside the other player. A miss leaves the end at full range.
-  The beam fades out over the shot, the muzzle flashes, the end bursts and the gun kicks.
-- **The receiver** (`AddReceiver`, `BindReceiver`): a local capsule (0.45 m wide and 2.3 m tall at 1.6 m eye height,
-  scaled with the avatar's eye height, upright from its feet) that refuses its own avatar's senders and raises
-  `AvatarGun/Hit` (local) while another player's touches it. The gun carries one, and so does N4N0 from its release with
-  it (on N4N0's root: neither the bot's choice nor a phone build drops it); a build keeps one of them
-  (`AvatarGunReceiverStep`, before VRCFury).
-- **Parameters**: `AvatarGun/Out`, `Loaded`, `Fire` synced (3 bits), `Pull`, `Choose` (the menu's **Choose avatar**
-  button, which opens Orbiters - N4N0's picker) and `Hit` local; none saved, all global in the Full Controller and left
-  alone by optimizers (`VrcParameters`).
-- **Costs**: 3 synced bits; 2 contacts that count (the senders; the receiver is local), 1 raycast, 2 VRChat
-  constraints, a mesh and a skinned mesh (the beam), 3 material slots and about 3,300 triangles (the SDK's stats on
-  MasculineCanine with and without it, PC and Quest). On a lean PC avatar the material slots and the second skinned mesh
-  are what can cost a rank step; the raycast stays within Excellent (1).
+N4N0 carries the receiver of Orbiters contracts' `Docs/avatar-gun.md` (`N4N0Installer.AddPropHitReceiver`, on N4N0's
+root, PC and phone builds): a local capsule 0.45 m wide and 2.3 m tall at 1.6 m eye height, fitted upright from the
+avatar's feet and sized with its eye height (`HeldPropRig.FitToBody`), that refuses its own avatar's senders and raises
+`AvatarGun/Hit` (local, no synced bit, declared by both of N4N0's controllers for OSC) while another player's prop
+touches it with the tag `OrbitersAvatarGun`. The names stay the contract's: Orbiters - N4N0 reads them. `VrcParameters`
+leaves `AvatarGun/` parameters to OSC apps. A prop that carries the same receiver declares it `keepOne` in its item
+settings, so an upload keeps one of them. The props themselves (the avatar gun) are gallery items made outside the
+Toolkit; the Toolkit ships nothing of them.
 
 ## Avatar manifests
 

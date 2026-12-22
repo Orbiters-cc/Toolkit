@@ -147,7 +147,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             capture.SetParent(n4n0, false);
             var rig = Child(capture, "Rig");
             var constraint = rig.gameObject.AddComponent<VRCParentConstraint>();
-            constraint.Sources.Add(new VRCConstraintSource(null, 1f));
+            constraint.Sources.Add(new VRCConstraintSource(null, 1f, Vector3.zero, Vector3.zero));
             constraint.IsActive = true; constraint.Locked = true;
 
             var rigMaterial = new Material(CopyCaptureShader(RigShaderTemplate, folder + "/N4N0 capture rig.shader", RigShaderName)) { name = "N4N0 capture rig" };

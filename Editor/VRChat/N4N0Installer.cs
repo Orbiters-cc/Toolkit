@@ -49,7 +49,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         internal static readonly Color Colour = new Color(0, 218 / 255f, 109 / 255f);
 
         // The layout is for an avatar whose eyes are 1.6 m up; Bind scales it with the avatar's eye height.
-        internal const float ReferenceEyes = 1.6f;
+        internal const float ReferenceEyes = HeldPropRig.ReferenceEyes;
         // N4N0's radius; each of the tether's two links (N4N0 rests on its tip, above its root: longer links let it lag further).
         internal const float Radius = .045f, Link = .07f, TouchRadius = .07f;
         // A cell of the panel (a glyph twice as tall as wide), the plate's margin around the text and the glow past it
@@ -61,7 +61,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // the right of its owner's view, out of its middle, and below the face as people in front see it.
         internal static readonly Vector3 N4N0FromEyes = new Vector3(.26f, .02f, .12f), PanelFromEyes = new Vector3(.06f, -.18f, .5f);
         // Until Bind: the head bone 1.51 m up, the eyes 9 cm above it and 7 cm before it.
-        private static readonly Vector3 DefaultHips = new Vector3(0, .95f, 0), DefaultHead = new Vector3(0, 1.51f, 0), DefaultEyes = new Vector3(0, .09f, .07f);
+        private static readonly Vector3 DefaultHips = new Vector3(0, .95f, 0), DefaultHead = new Vector3(0, 1.51f, 0), DefaultEyes = EyesFromHead;
 
         private const string TextShaderTemplate = "Packages/orbiters.toolkit/Editor/VRChat/N4N0Text.shader.txt";
         // Drawn by the contracts' Tools~/N4N0TextAtlas from the glyph table: 2048 × 4096, 16 × 16 tiles of 128 × 256.
@@ -121,10 +121,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var head = Child(shown, "Head");
             head.localPosition = DefaultHead;
             var follow = head.gameObject.AddComponent<VRCPositionConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             var level = head.gameObject.AddComponent<VRCRotationConstraint>();
-            level.Sources.Add(new VRCConstraintSource(null, 1));
+            level.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             level.IsActive = true; level.Locked = true;
 
             // Where N4N0 hangs: beside the head as the avatar stands, carried by the hips (turned like the avatar, so it stays
@@ -133,16 +133,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var hips = Child(shown, "Hips");
             hips.localPosition = DefaultHips;
             var carry = hips.gameObject.AddComponent<VRCPositionConstraint>();
-            carry.Sources.Add(new VRCConstraintSource(null, 1));
+            carry.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             carry.IsActive = true; carry.Locked = true;
             var turn = hips.gameObject.AddComponent<VRCRotationConstraint>();
-            turn.Sources.Add(new VRCConstraintSource(null, 1));
+            turn.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             turn.IsActive = true; turn.Locked = true;
             var rest = Child(hips, "Anchor");
             rest.localPosition = DefaultHead - DefaultHips;
             var stay = Child(head, "Stay");
             var anchor = stay.gameObject.AddComponent<VRCParentConstraint>();
-            anchor.Sources.Add(new VRCConstraintSource(rest, 1));
+            anchor.Sources.Add(new VRCConstraintSource(rest, 1, Vector3.zero, Vector3.zero));
             anchor.IsActive = true; anchor.Locked = true;
             // The tether's root stays with it; its two links and N4N0 on their tip lag behind and drift back lazily
             // (a weak pull and a soft spring: it barely overshoots).
@@ -154,7 +154,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Upright and turned like the avatar, however the swinging tether tilts its tip: N4N0 never nods as its owner
             // walks.
             var upright = hop.gameObject.AddComponent<VRCRotationConstraint>();
-            upright.Sources.Add(new VRCConstraintSource(stay, 1));
+            upright.Sources.Add(new VRCConstraintSource(stay, 1, Vector3.zero, Vector3.zero));
             upright.IsActive = true; upright.Locked = true;
             var emitter = Child(hop, "Emitter");
             var panel = Child(head, "Panel");
@@ -188,7 +188,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var gaze = Child(head, "Gaze");
             gaze.localPosition = DefaultEyes;
             var sight = gaze.gameObject.AddComponent<VRCParentConstraint>();
-            sight.Sources.Add(new VRCConstraintSource(null, 1));
+            sight.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             sight.IsActive = true; sight.Locked = true;
             var point = Child(gaze, "Point");
             point.localPosition = Vector3.forward * GazeDistance;
@@ -225,9 +225,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The screen mirror's camera (N4N0Installer.Mirror).
             AddMirror(root.transform, folder);
             AddParts(root.transform, folder);
-            // The avatar gun's receiver (Docs/avatar-gun.md): whoever wears N4N0 can be changed by a shot. Around the body,
-            // not the bot, and kept in both platforms' builds.
-            AvatarGunInstaller.AddReceiver(root.transform);
+            // The "hit by a prop" receiver (N4N0Installer.PropHit): whoever wears N4N0 can be reached by another player's prop.
+            // Around the body, not the bot, and kept in both platforms' builds.
+            AddPropHitReceiver(root.transform);
         }
 
         /// <summary>
@@ -286,7 +286,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 throw new InvalidOperationException("This N4N0 was modified: add it again.");
             var bone = animator.GetBoneTransform(HumanBodyBones.Head) ?? animator.GetBoneTransform(HumanBodyBones.Neck) ?? animator.GetBoneTransform(HumanBodyBones.Hips);
             var eyes = Eyes(avatar, bone);
-            float size = Mathf.Clamp(Vector3.Dot(eyes - avatar.position, avatar.up) / ReferenceEyes, .3f, 3);
+            float size = BodySize(avatar, eyes);
             Undo.RecordObjects(new Object[] { head, follow, level, tether, panel, gaze, sight }, "Fit N4N0");
             head.SetPositionAndRotation(bone.position, avatar.rotation);
             float parent = head.parent != null ? Mathf.Abs(head.parent.lossyScale.x) : 1;
@@ -307,16 +307,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             BindPlayer(n4n0, avatar);
             FitLight(n4n0);
             BindMobile(n4n0, avatar, bone, eyes, size);
-            AvatarGunInstaller.BindReceiver(n4n0, avatar);
+            FitPropHitReceiver(n4n0, avatar);
             EditorUtility.SetDirty(follow); EditorUtility.SetDirty(level); EditorUtility.SetDirty(sight);
-        }
-
-        // Where the avatar sees from: its view position, else a little above and before the head bone.
-        internal static Vector3 Eyes(Transform avatar, Transform head)
-        {
-            var descriptor = avatar.GetComponent<VRCAvatarDescriptor>();
-            if (descriptor != null) return avatar.TransformPoint(descriptor.ViewPosition);
-            return head.position + avatar.rotation * DefaultEyes * Mathf.Abs(avatar.lossyScale.y);
         }
 
         // ---- Assets ----

@@ -66,10 +66,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var head = Child(part, "Head");
             head.localPosition = DefaultHead;
             var follow = head.gameObject.AddComponent<VRCPositionConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             var level = head.gameObject.AddComponent<VRCRotationConstraint>();
-            level.Sources.Add(new VRCConstraintSource(null, 1));
+            level.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             level.IsActive = true; level.Locked = true;
             // Where the PC N4N0 rests: the animator bobs and hops Float, turns Face to its owner and sets the model's
             // expressions (Body, the PC N4N0's model and material).
@@ -210,9 +210,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/N4N0 mobile.controller");
             controller.AddParameter(new AnimatorControllerParameter { name = Visible, type = AnimatorControllerParameterType.Bool, defaultBool = true });
             controller.AddParameter(State, AnimatorControllerParameterType.Int);
-            // Written by the touch receiver and the avatar gun's: no PC controller declares them in a mobile build.
+            // Written by the touch receiver and the "hit by a prop" one: no PC controller declares them in a mobile build.
             controller.AddParameter(Touch, AnimatorControllerParameterType.Bool);
-            controller.AddParameter(AvatarGunInstaller.Hit, AnimatorControllerParameterType.Bool);
+            controller.AddParameter(PropHit, AnimatorControllerParameterType.Bool);
             controller.AddParameter(Light, AnimatorControllerParameterType.Bool);
             controller.AddParameter(LightColor, AnimatorControllerParameterType.Int);
             controller.AddParameter(new AnimatorControllerParameter { name = LightLevel, type = AnimatorControllerParameterType.Float, defaultFloat = LightLevelDefault });

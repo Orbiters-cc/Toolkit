@@ -60,7 +60,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var tip = Child(root.transform, Fingertip);
             tip.localPosition = new Vector3(.25f, 1.2f, .25f);
             var follow = tip.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRC.Dynamics.VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRC.Dynamics.VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
 
             // Six stripes across the trail's width, from the top.

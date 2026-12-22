@@ -107,9 +107,9 @@ public class N4N0Tests
                                                                       p.name.StartsWith("N4N0/Capture/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Picture/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Touchpad/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Stick/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Mirror/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/World/", StringComparison.Ordinal) ||
-                                                                      p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal) || p.name == AvatarGunInstaller.Hit),
+                                                                      p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal) || p.name == N4N0Installer.PropHit),
             "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), the hand player's (N4N0HandPlayerTests), " +
-            "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the avatar gun receiver's (AvatarGunTests)");
+            "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the \"hit by a prop\" receiver's");
         Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3 + 4, parameters.CalcTotalCost(), "Synced bits (screen version 19): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3, the hand player's 4");
         Assert.AreEqual(N4N0Installer.Bits(8), parameters.CalcTotalCost(), "what N4N0's card says");
 
@@ -1898,11 +1898,11 @@ public class N4N0Tests
         Assert.AreEqual(0, renderer.bones.Length, "No bone: its blendshapes move it");
         Assert.IsEmpty(copy.GetComponentsInChildren<VRCPhysBone>(true), "Quest's Excellent rank allows no PhysBone");
         var receivers = copy.GetComponentsInChildren<VRCContactReceiver>(true);
-        var touch = receivers.Single(r => r.parameter != AvatarGunInstaller.Hit);
+        var touch = receivers.Single(r => r.parameter != N4N0Installer.PropHit);
         Assert.AreEqual(N4N0Installer.Touch, touch.parameter, "Its owner touches it");
         Assert.IsTrue(touch.localOnly && !touch.allowOthers, "Local: no contact counts in the rank");
-        // The avatar gun's receiver stays on phones too (AvatarGunTests), local as well.
-        Assert.IsTrue(receivers.Single(r => r.parameter == AvatarGunInstaller.Hit).localOnly, "The avatar gun's receiver: local, no contact counts in the rank");
+        // The "hit by a prop" receiver stays on phones too, local as well.
+        Assert.IsTrue(receivers.Single(r => r.parameter == N4N0Installer.PropHit).localOnly, "The \"hit by a prop\" receiver: local, no contact counts in the rank");
         Assert.IsEmpty(copy.GetComponentsInChildren<VRCContactSender>(true));
         Assert.LessOrEqual(copy.GetComponentsInChildren<VRCConstraintBase>(true).Length, 2, "On the head, turned like the avatar");
 

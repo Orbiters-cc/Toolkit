@@ -92,11 +92,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var copy = Child(parent, name);
             var place = copy.gameObject.AddComponent<VRCPositionConstraint>();
-            place.Sources.Add(new VRCConstraintSource(source, 1));
+            place.Sources.Add(new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
             place.PositionOffset = Vector3.down * RoomDrop;
             place.IsActive = true; place.Locked = true;
             var turn = copy.gameObject.AddComponent<VRCRotationConstraint>();
-            turn.Sources.Add(new VRCConstraintSource(source, 1));
+            turn.Sources.Add(new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
             turn.IsActive = true; turn.Locked = true;
             return copy;
         }

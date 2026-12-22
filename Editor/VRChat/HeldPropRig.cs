@@ -91,9 +91,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Sources 1 and 2 are the left and right wrists, set by Bind on the avatar. The prop is held as it was
             // grabbed: it is world-frozen until then, and unfreezing measures again where it sits from each source.
             var follow = carried.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(end, 1));
-            follow.Sources.Add(new VRCConstraintSource(null, 0));
-            follow.Sources.Add(new VRCConstraintSource(null, 0));
+            follow.Sources.Add(new VRCConstraintSource(end, 1, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(null, 0, Vector3.zero, Vector3.zero));
+            follow.Sources.Add(new VRCConstraintSource(null, 0, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true; follow.RebakeOffsetsWhenUnfrozen = true;
 
             HandContact(carried, "Left hand", left, true, handRadius, localContacts);
@@ -155,7 +155,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var home = Child(root, Spawn); home.localPosition = spawn;
             var follow = home.gameObject.AddComponent<VRCParentConstraint>();
-            follow.Sources.Add(new VRCConstraintSource(null, 1));
+            follow.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
             follow.IsActive = true; follow.Locked = true;
             return home;
         }
@@ -188,8 +188,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>Sources 1 and 2 of <paramref name="follow"/> become the left and right wrists (source 0 stays).</summary>
         internal static void Wrists(VRCParentConstraint follow, Animator animator)
         {
-            follow.Sources[1] = new VRCConstraintSource(animator.GetBoneTransform(HumanBodyBones.LeftHand), 0);
-            follow.Sources[2] = new VRCConstraintSource(animator.GetBoneTransform(HumanBodyBones.RightHand), 0);
+            follow.Sources[1] = new VRCConstraintSource(animator.GetBoneTransform(HumanBodyBones.LeftHand), 0, Vector3.zero, Vector3.zero);
+            follow.Sources[2] = new VRCConstraintSource(animator.GetBoneTransform(HumanBodyBones.RightHand), 0, Vector3.zero, Vector3.zero);
             EditorUtility.SetDirty(follow);
         }
 
@@ -266,6 +266,93 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // A hand is about a third of a forearm long; a fingertip about as long as the bone before it.
             var along = (bone.position - before.position) / reach;
             return (bone, bone.position + along * (bone == hand ? reach * .35f : reach * .8f));
+        }
+
+        // ---- Measures of the avatar ----
+
+        /// <summary>Props are laid out for an avatar whose eyes are this high (metres); fits scale with the eyes' height.</summary>
+        internal const float ReferenceEyes = 1.6f;
+        /// <summary>Where the eyes are from the head bone without a descriptor: 9 cm above it, 7 cm before it.</summary>
+        internal static readonly Vector3 EyesFromHead = new Vector3(0, .09f, .07f);
+        // A hand of a reference avatar, wrist to middle knuckle, for an avatar without finger or forearm bones.
+        private const float TypicalHand = .09f;
+
+        /// <summary>Where the avatar sees from: its view position, else a little above and before <paramref name="head"/>.</summary>
+        internal static Vector3 Eyes(Transform avatar, Transform head)
+        {
+            var descriptor = avatar.GetComponent<VRCAvatarDescriptor>();
+            if (descriptor != null) return avatar.TransformPoint(descriptor.ViewPosition);
+            return head.position + avatar.rotation * EyesFromHead * Mathf.Abs(avatar.lossyScale.y);
+        }
+
+        /// <summary>Where the avatar sees from, humanoid or not: its view position, else above the head bone, else 1.6 m up.</summary>
+        internal static Vector3 Eyes(Transform avatar)
+        {
+            var animator = avatar.GetComponent<Animator>();
+            var head = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+            if (head != null) return Eyes(avatar, head);
+            return avatar.TryGetComponent(out VRCAvatarDescriptor descriptor) ? avatar.TransformPoint(descriptor.ViewPosition) : avatar.position + avatar.up * ReferenceEyes;
+        }
+
+        /// <summary>How large the avatar is: its eye height over <see cref="ReferenceEyes"/> (0.3 to 3).</summary>
+        internal static float BodySize(Transform avatar, Vector3 eyes) =>
+            Mathf.Clamp(Vector3.Dot(eyes - avatar.position, avatar.up) / ReferenceEyes, .3f, 3);
+
+        /// <summary>
+        /// A hand as the avatar stands now, for a prop held in it: the hand bone, the middle of its palm, a rotation whose
+        /// forward runs along the hand (wrist to middle knuckle) and whose up is on the thumb's side (little finger to index
+        /// knuckles), so that the hand aims what it holds as it points; and how long the hand is.
+        /// </summary>
+        internal static (Transform bone, Vector3 palm, Quaternion rotation, float length) HandFrame(Animator animator, Transform avatar, bool left, string prop)
+        {
+            var (hand, palm) = Palm(animator, left, prop);
+            Transform Bone(HumanBodyBones b) => animator.GetBoneTransform(b);
+            var middle = Bone(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal) ??
+                         Bone(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal) ??
+                         Bone(left ? HumanBodyBones.LeftRingProximal : HumanBodyBones.RightRingProximal);
+            var forearm = Bone(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+            Vector3 along = middle != null && (middle.position - hand.position).sqrMagnitude > 1e-6f ? middle.position - hand.position
+                : forearm != null ? (hand.position - forearm.position) * .35f : avatar.forward * TypicalHand;
+            float length = along.magnitude;
+            var forward = along / Mathf.Max(length, 1e-6f);
+            var index = Bone(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
+            var little = Bone(left ? HumanBodyBones.LeftLittleProximal : HumanBodyBones.RightLittleProximal) ??
+                         Bone(left ? HumanBodyBones.LeftRingProximal : HumanBodyBones.RightRingProximal);
+            // Without those fingers, a hand at rest in a T or A pose: palm down, the thumb ahead.
+            var top = index != null && little != null && (index.position - little.position).sqrMagnitude > 1e-6f ? index.position - little.position : avatar.forward;
+            top = Vector3.ProjectOnPlane(top, forward);
+            if (top.sqrMagnitude < 1e-8f) top = Vector3.ProjectOnPlane(avatar.up, forward);
+            return (hand, palm, Quaternion.LookRotation(forward, top.normalized), length);
+        }
+
+        /// <summary>
+        /// A constraint source holding an object at (<paramref name="position"/>, <paramref name="rotation"/>) from
+        /// <paramref name="bone"/>: offsets in the bone's axes, unscaled, whatever way the rig's bone points or is scaled.
+        /// </summary>
+        internal static VRCConstraintSource SourceAt(Transform bone, Vector3 position, Quaternion rotation, float weight)
+        {
+            var turn = Quaternion.Inverse(bone.rotation);
+            return new VRCConstraintSource(bone, weight, turn * (position - bone.position), (turn * rotation).eulerAngles);
+        }
+
+        /// <summary>
+        /// Fits a contact made for an avatar whose eyes are <see cref="ReferenceEyes"/> up to <paramref name="avatar"/>: its
+        /// object upright at <paramref name="fromFeet"/> (from the avatar's feet, in its facing), its radius and height as large
+        /// as the avatar's eye height says. Recorded with Undo.
+        /// </summary>
+        internal static void FitToBody(ContactBase contact, Vector3 fromFeet, float radius, float height, Transform avatar)
+        {
+            if (contact == null || avatar == null) return;
+            float size = BodySize(avatar, Eyes(avatar));
+            var at = contact.transform;
+            Undo.RecordObjects(new Object[] { at, contact }, "Fit " + at.name);
+            at.SetPositionAndRotation(avatar.position + avatar.rotation * (fromFeet * size), avatar.rotation);
+            // Its sizes in its own space (contacts scale with their object).
+            float scale = Mathf.Max(Mathf.Abs(at.lossyScale.x), 1e-4f);
+            contact.radius = radius * size / scale;
+            contact.height = height * size / scale;
+            contact.position = Vector3.zero; contact.rotation = Quaternion.identity;
+            EditorUtility.SetDirty(contact);
         }
 
         // ---- Controller pieces ----

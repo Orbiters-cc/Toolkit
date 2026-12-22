@@ -59,7 +59,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var pointer = Child(pointers, "Pointer " + (right ? "R" : "L"));
                 // Held to the index fingertip, its forward along the finger (sources set by Bind).
                 var hold = pointer.gameObject.AddComponent<VRCParentConstraint>();
-                hold.Sources.Add(new VRCConstraintSource(null, 1));
+                hold.Sources.Add(new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero));
                 hold.IsActive = true; hold.Locked = true;
                 return pointer;
             }).ToArray();
@@ -124,7 +124,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 Undo.RecordObjects(new Object[] { pointer, hold }, "Fit N4N0 pointers");
                 if (distal == null || middle == null)
                 {
-                    hold.Sources[0] = new VRCConstraintSource(null, 1);
+                    hold.Sources[0] = new VRCConstraintSource(null, 1, Vector3.zero, Vector3.zero);
                     pointer.gameObject.SetActive(false);
                     continue;
                 }

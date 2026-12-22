@@ -27,9 +27,15 @@ public sealed class AvatarBuildPipelineTests
     private static readonly (string Assembly, string Name, int Order)[] Others =
     {
         ("Orbiters.Mixer", "Orbiters.Mixer.Editor.VRChat.MixerBuildHook", -20001),
+        // Pawlygon's face tracking (when the project has it): its checks, its descriptor, its build.
+        ("Pawlygon.FaceTracking", "Pawlygon.FaceTracking.Editor.FTLegacyCheckHook", -20000),
         // Stops its fit preview; shares XRayBuildCopyHook's number, as it did (TieKeptByAssembly).
         ("Kumeku.NewFit", "Kumeku.NewFit.Editor.StopFitPreviewOnAvatarBuild", -20000),
         ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.Expressions.MenuUploadBuild+Capture", -11010),
+        // My Avatar's native face tracking (0.11.x): reads the avatar, then tunes its descriptor, before Pawlygon's.
+        ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.FaceTracking.FaceTrackingNativeBuild+Prepare", -11600),
+        ("Pawlygon.FaceTracking", "Pawlygon.FaceTracking.Editor.FTDescriptorBuildHook", -11500),
+        ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.FaceTracking.FaceTrackingNativeBuild+TuneDescriptor", -11400),
         (null, "NDMF preprocess", -11000),
         ("Orbiters.Toolkit", "Orbiters.Toolkit.Editor.VRChat.N4N0PlatformHook", -10200),
         ("mcb", "NativeMeshAvatarBuildHook", -10200),
@@ -48,11 +54,14 @@ public sealed class AvatarBuildPipelineTests
         ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.FaceTracking.FaceTrackingBuild+Apply", -9010),
         ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.Expressions.MenuUploadBuild+Apply", -9005),
         ("mcb", "BlendShapeLinkPostVrcfuryHook", -9000),
+        ("Pawlygon.FaceTracking", "Pawlygon.FaceTracking.Editor.FTBuildHook", -9000),
         ("mcb", "VersionCustomizationLockHook", -8970),
         ("Orbiters.Toolkit", "Orbiters.Toolkit.Editor.VRChat.Refit.RefitLinkHook", -8960),
         ("Orbiters.Toolkit", "Orbiters.Toolkit.Editor.VRChat.Refit.RefitShrinkHook", -8956),
         ("mcb", "VersionCustomizationApplyHook", -8800),
         ("VRCSDKBase-Editor", "PreprocessCallbackBehaviours", -2048),
+        // N4N0 marks what it made for its own recordings.
+        ("Orbiters.Toolkit", "Orbiters.Toolkit.Editor.VRChat.N4N0MarksHook", -2000),
         ("Orbiters.MyAvatar", "Orbiters.MyAvatar.Editor.Optimization.UploadOptimizer+Structure", -1100),
         (null, "NDMF optimize", -1025),
         ("VRCSDKBase-Editor", "AssignAvatarNetworkIDs", -1024),
@@ -94,6 +103,10 @@ public sealed class AvatarBuildPipelineTests
     {
         (typeof(XRayBuildCopyHook), -20000),
         (typeof(AttachmentBuildHook), -10100),
+        // Steps from the start, never callbacks: their phase's number. Items' keepOne contacts (Toolkit 0.5.29), then N4N0's
+        // hand player over its hand screen.
+        (typeof(ItemKeepOneStep), -10100),
+        (typeof(N4N0PlayerReplacesHandScreenStep), -10100),
         (typeof(VrcFuryBuiltAnimationsHook), -9999),
         (typeof(SkinStickHook), -8960),
         (typeof(SurfaceFollowHook), -8950),
@@ -109,7 +122,7 @@ public sealed class AvatarBuildPipelineTests
     {
         "Orbiters.Toolkit.Editor.VRChat.N4N0PlatformHook", "Orbiters.Toolkit.Editor.VRChat.N4N0CaptureHook",
         "Orbiters.Toolkit.Editor.VRChat.N4N0MirrorHook", "Orbiters.Toolkit.Editor.VRChat.N4N0PicturesHook",
-        "Orbiters.Toolkit.Editor.VRChat.N4N0HideSelfHook",
+        "Orbiters.Toolkit.Editor.VRChat.N4N0HideSelfHook", "Orbiters.Toolkit.Editor.VRChat.N4N0MarksHook",
         "Orbiters.Toolkit.Editor.VRChat.Refit.RefitCaptureHook", "Orbiters.Toolkit.Editor.VRChat.Refit.RefitKeptFitsHook",
         "Orbiters.Toolkit.Editor.VRChat.Refit.RefitLinkHook", "Orbiters.Toolkit.Editor.VRChat.Refit.RefitShrinkHook",
     };
@@ -145,6 +158,8 @@ public sealed class AvatarBuildPipelineTests
         // And so it reads today, phase by phase.
         Assert.That(Order(typeof(XRayBuildCopyHook)), Is.EqualTo(-20000));
         Assert.That(Order(typeof(AttachmentBuildHook)), Is.EqualTo(-10100));
+        Assert.That(Order(typeof(ItemKeepOneStep)), Is.EqualTo(-10100), "after AttachmentBuildHook, in its phase");
+        Assert.That(Order(typeof(N4N0PlayerReplacesHandScreenStep)), Is.EqualTo(-10100));
         Assert.That(Order(typeof(VrcFuryBuiltAnimationsHook)), Is.EqualTo(-9999));
         Assert.That(Order(typeof(SkinStickHook)), Is.EqualTo(-8959));
         Assert.That(Order(typeof(SurfaceFollowHook)), Is.EqualTo(-8950));
@@ -274,7 +289,8 @@ public sealed class AvatarBuildPipelineTests
         ("Orbiters.MyAvatar.Editor.FaceTracking.FaceTrackingBuild+Apply", BuildPhase.BeforeBlendShapeLinks),
         ("Orbiters.MyAvatar.Editor.Expressions.MenuUploadBuild+Apply", BuildPhase.BeforeBlendShapeLinks),
         ("BlendShapeLinkPostVrcfuryHook", BuildPhase.BlendShapeLinks),
-        ("VersionCustomizationLockHook", BuildPhase.BlendShapeLinks),
+        // Not VersionCustomizationLockHook: it runs after Pawlygon's build (-9000), and no phase is between that and ReFit's
+        // links (-8960). It stays a callback (TheLockRunsAfterPawlygonsBuild).
         ("VersionCustomizationApplyHook", BuildPhase.Versions),
         ("Orbiters.MyAvatar.Editor.Optimization.UploadOptimizer+Structure", BuildPhase.Structure),
         ("Orbiters.MyAvatar.Editor.Optimization.UploadOptimizer+Materials", BuildPhase.Materials),
@@ -286,6 +302,8 @@ public sealed class AvatarBuildPipelineTests
         ("NativeMeshAvatarBuildHook", "Orbiters.Toolkit.Editor.VRChat.N4N0PlatformHook", -1),
         ("LogicScriptsBuildHook", "Orbiters.Toolkit.Editor.VRChat.N4N0PlatformHook", -1),
         ("VersionCustomizationCaptureHook", "Orbiters.Toolkit.Editor.VRChat.Refit.RefitKeptFitsHook", -1),
+        // Pawlygon's build shared -9000 with MCB's links; the links' phase (-9001) has run first since it landed.
+        ("BlendShapeLinkPostVrcfuryHook", "Pawlygon.FaceTracking.Editor.FTBuildHook", -1),
     };
 
     // While both callbacks of a former tie are still SDK callbacks, the SDK's own sequence (assemblies in AppDomain order,
@@ -336,6 +354,16 @@ public sealed class AvatarBuildPipelineTests
             Assert.That(AvatarBuildPipeline.StepsIn(phase).Any(s => s.GetType().Assembly == typeof(BuildStep).Assembly), Is.False,
                 phase + " holds a Toolkit step: " + name + " could not name it to keep their order");
         }
+    }
+
+    // As they are in this project: MCB locks a version's modes once Pawlygon's build has made its layers.
+    [Test] public void TheLockRunsAfterPawlygonsBuild()
+    {
+        var callbacks = SdkCallbacks().ToList();
+        var theLock = callbacks.SingleOrDefault(c => c.GetType().FullName == "VersionCustomizationLockHook");
+        var pawlygon = callbacks.SingleOrDefault(c => c.GetType().FullName == "Pawlygon.FaceTracking.Editor.FTBuildHook");
+        if (theLock == null || pawlygon == null) Assert.Ignore("MCB or Pawlygon's face tracking is not installed here.");
+        Assert.That(theLock.callbackOrder, Is.GreaterThan(pawlygon.callbackOrder));
     }
 
     [Test] public void NoTwoPhasesShareAnOrder()

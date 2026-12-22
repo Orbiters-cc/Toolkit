@@ -70,7 +70,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (HasPlayer(n4n0))
             {
                 var place = go.AddComponent<VRCParentConstraint>();
-                place.Sources.Add(new VRCConstraintSource(hop, 1));
+                place.Sources.Add(new VRCConstraintSource(hop, 1, Vector3.zero, Vector3.zero));
                 // The screen faces -Z. Equally weighted ends keep the light centred at every width.
                 foreach (var end in new[] { HandScreenInstaller.Frame, HandScreenInstaller.Far })
                     place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * VideoOffset, Vector3.zero));

@@ -96,7 +96,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 anchor = Child(shown, "World");
                 Undo.RegisterCreatedObjectUndo(anchor.gameObject, "N4N0 world anchor");
                 var hold = anchor.gameObject.AddComponent<VRCParentConstraint>();
-                hold.Sources.Add(new VRCConstraintSource(from, 1));
+                hold.Sources.Add(new VRCConstraintSource(from, 1, Vector3.zero, Vector3.zero));
                 hold.IsActive = true; hold.Locked = true;
             }
             // Its room: the eyes' copy with the receivers, the anchor's copy with the two points, one offset below for both (an
@@ -131,11 +131,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var copy = Child(parent, name);
             var place = copy.gameObject.AddComponent<VRCPositionConstraint>();
-            place.Sources.Add(new VRCConstraintSource(source, 1));
+            place.Sources.Add(new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
             place.PositionOffset = Vector3.down * WorldRoomDrop;
             place.IsActive = true; place.Locked = true;
             var turn = copy.gameObject.AddComponent<VRCRotationConstraint>();
-            turn.Sources.Add(new VRCConstraintSource(source, 1));
+            turn.Sources.Add(new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
             turn.IsActive = true; turn.Locked = true;
             return copy;
         }

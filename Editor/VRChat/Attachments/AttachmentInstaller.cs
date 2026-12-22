@@ -237,11 +237,11 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                     Replace(vrc, new VRCConstraintSource(source, 1, source.InverseTransformPoint(t.position), (Quaternion.Inverse(source.rotation) * t.rotation).eulerAngles));
                     break;
                 case VRCPositionConstraint vrc:
-                    Replace(vrc, new VRCConstraintSource(source, 1));
+                    Replace(vrc, new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
                     vrc.PositionOffset = t.position - source.position;
                     break;
                 case VRCRotationConstraint vrc:
-                    Replace(vrc, new VRCConstraintSource(source, 1));
+                    Replace(vrc, new VRCConstraintSource(source, 1, Vector3.zero, Vector3.zero));
                     vrc.RotationOffset = (Quaternion.Inverse(source.rotation) * t.rotation).eulerAngles;
                     break;
             }
