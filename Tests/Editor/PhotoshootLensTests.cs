@@ -57,6 +57,7 @@ namespace Orbiters.Toolkit.Editor.Tests
                 Assert.That(PhotoshootEffects.LensFocus(s, depth, 1.5f, true), Is.EqualTo(1.5f));
                 s.Focus = PhotoshootFocus.Distance;
                 Assert.That(PhotoshootEffects.LensFocus(s, depth, 1.5f, true), Is.EqualTo(7f));
+                Assert.That(PhotoshootEffects.LensFocus(s, depth, 1.5f, false), Is.EqualTo(1.5f), "a reference sheet's cameras stand elsewhere");
                 s.Focus = PhotoshootFocus.Point;
                 Assert.That(PhotoshootEffects.LensFocus(s, depth, 1.5f, true), Is.EqualTo(2f).Within(0.01f));
                 Assert.That(PhotoshootEffects.LensFocus(s, depth, 1.5f, false), Is.EqualTo(1.5f), "a reference sheet's views have no such point");

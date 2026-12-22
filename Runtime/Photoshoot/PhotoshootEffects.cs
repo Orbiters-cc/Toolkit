@@ -366,11 +366,12 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
         /// How far in front of the camera the depth of field is sharp: at the avatar's view point, at the distance set, or at what
         /// the depth pass drew under the point set (as far as it goes where nothing is).
         /// </summary>
-        /// <param name="picture">False for a ref sheet's views: a point of the thumbnail means nothing in them.</param>
+        /// <param name="picture">False for a ref sheet's views: their cameras stand elsewhere, so a point or a distance of the thumbnail means nothing in them.</param>
         internal static float LensFocus(PhotoshootEffectSettings settings, RenderTexture depth, float eyes, bool picture)
         {
+            if (!picture || settings.Focus == PhotoshootFocus.Eyes) return eyes;
             if (settings.Focus == PhotoshootFocus.Distance) return settings.FocusDistance;
-            if (settings.Focus != PhotoshootFocus.Point || depth == null || !picture) return eyes;
+            if (depth == null) return eyes;
             // Through a blit: where a part of a render texture is read from (its top or its bottom) depends on the graphics API.
             var previous = RenderTexture.active;
             var filter = depth.filterMode;
