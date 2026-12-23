@@ -99,7 +99,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             void Report(AnimatorState state, int holder)
             {
                 if (rig.Holder == null) return;
-                var driver = state.AddStateMachineBehaviour<VRC.SDK3.Avatars.Components.VRCAvatarParameterDriver>();
+                var driver = ScriptErrors.Driver(state);
                 driver.localOnly = true;
                 driver.parameters.Add(new VRC.SDKBase.VRC_AvatarParameterDriver.Parameter { name = rig.Holder, value = holder });
             }

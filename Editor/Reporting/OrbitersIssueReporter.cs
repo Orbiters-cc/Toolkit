@@ -37,6 +37,13 @@ namespace Orbiters.Toolkit.Editor
         public string[] TestNamespaces = Array.Empty<string>();
 
         /// <summary>
+        /// The tool's own messages that are results or notes for the person (what a fit measured, an avatar's rig that is
+        /// unusual) rather than something going wrong in the tool: they join its trail and are never reports of their own,
+        /// whatever their level. Called from any thread; none when null.
+        /// </summary>
+        public Func<string, LogType, bool> IsOutcome;
+
+        /// <summary>
         /// For a tool whose own logger hands its logs to <see cref="OrbitersIssueReporter.Submit"/> (and those below the
         /// level sent to <see cref="OrbitersIssueReporter.Note"/>) instead of the Console being read: called on the main
         /// thread with true when sharing starts and false when it stops, to connect and disconnect that logger.
@@ -69,8 +76,14 @@ namespace Orbiters.Toolkit.Editor
     /// </summary>
     public sealed class OrbitersIssueReporter
     {
-        /// <summary>The levels of the "send from" setting, for <see cref="MinSeverityLevel"/> 1 to 4.</summary>
+        /// <summary>
+        /// The levels as <see cref="MinSeverityLevel"/> 1 to 4 numbers them. A "send from" setting offers
+        /// <see cref="SendLevelNames"/>: Info is never sent on its own (this list stays for tools older than that).
+        /// </summary>
         public static readonly string[] LevelNames = { "Info", "Warning", "Error", "Exception" };
+
+        /// <summary>The choices of a "send from" setting, for <see cref="SendLevel"/>.</summary>
+        public static readonly string[] SendLevelNames = { "Warning", "Error", "Exception" };
 
         // An exception a tool logs is an error it met, not a crash: the server's FATAL is not used.
         private static readonly string[] SeverityNames = { "INFO", "WARN", "ERROR", "ERROR" };
@@ -169,16 +182,22 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
-        /// <summary>The least severe entry sent: 1 Info, 2 Warning (the default), 3 Error, 4 Exception.</summary>
+        /// <summary>
+        /// The least severe entry sent on its own: 2 Warning (the default), 3 Error, 4 Exception. An Info entry is what the tool
+        /// did, not a fault: it only joins the trail, also on a computer where Info was chosen while it could be.
+        /// </summary>
         public int MinSeverityLevel
         {
-            get => Mathf.Clamp(EditorPrefs.GetInt(levelKey, 2), 1, 4);
+            get => Mathf.Clamp(EditorPrefs.GetInt(levelKey, 2), 2, 4);
             set
             {
-                EditorPrefs.SetInt(levelKey, Mathf.Clamp(value, 1, 4));
+                EditorPrefs.SetInt(levelKey, Mathf.Clamp(value, 2, 4));
                 minSeverity = MinSeverityLevel;
             }
         }
+
+        /// <summary>The choice among <see cref="SendLevelNames"/>.</summary>
+        public int SendLevel { get => MinSeverityLevel - 2; set => MinSeverityLevel = value + 2; }
 
         /// <summary>Whether the person turned sharing on or off themselves on this computer (in any project).</summary>
         public bool HasChoice => EditorPrefs.HasKey(shareKey);
@@ -355,8 +374,16 @@ namespace Orbiters.Toolkit.Editor
 
         /// <summary>Whether a Console entry with this message and stack trace would be reported as this tool's (whatever the settings).</summary>
         public bool IsOwnLog(string message, string stack, LogType type) =>
-            !IssueStackTrace.HasTestFrame(stack) && !TrailOnly(message, stack, type) &&
+            !IssueStackTrace.HasTestFrame(stack) && !TrailOnly(message, stack, type) && !Outcome(message, type) &&
             Owns(IssueStackTrace.Culprit(stack, type == LogType.Exception));
+
+        private bool Outcome(string message, LogType type)
+        {
+            if (options.IsOutcome == null || type == LogType.Exception || string.IsNullOrEmpty(message)) return false;
+            // A tool's predicate that throws hides nothing.
+            try { return options.IsOutcome(message, type); }
+            catch (Exception) { return false; }
+        }
 
         /// <summary>
         /// Unity's own message made while a tool's code called Unity, that goes to the tool's trail rather than being a
@@ -445,7 +472,7 @@ namespace Orbiters.Toolkit.Editor
             }
 
             long entry = Trail.Add(now, SeverityNames[level - 1], message);
-            if (level < minSeverity)
+            if (level < minSeverity || Outcome(message, type))
             {
                 return false;
             }

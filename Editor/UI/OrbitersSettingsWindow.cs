@@ -33,7 +33,7 @@ namespace Orbiters.Toolkit.Editor
             window.Show();
         }
 
-        private void CreateGUI()
+        internal void CreateGUI()
         {
             var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(StyleSheetPath);
             if (sheet) rootVisualElement.styleSheets.Add(sheet);
@@ -47,6 +47,7 @@ namespace Orbiters.Toolkit.Editor
             server = new SegmentedControl(new[] { "Production", "Development" }, index => OrbitersEnvironment.IsDevelopment = index == 1);
             serverCard.Add(server);
             caption = new Label(); caption.AddToClassList("orbiters-settings__caption"); serverCard.Add(caption);
+            serverCard.Add(OrbitersNoticeElement.DevelopmentOnly());
 
             foreach (var (title, build) in sections)
             {
@@ -124,7 +125,7 @@ namespace Orbiters.Toolkit.Editor
             bool development = OrbitersEnvironment.IsDevelopment;
             server.SetIndex(development ? 1 : 0);
             caption.text = development
-                ? "Development: the tools talk to a local Orbiters server (127.0.0.1:4100) and use its own login. For Orbiters developers."
+                ? "Development: the tools talk to 127.0.0.1:4100 and use its own login."
                 : "Production (default): the tools talk to orbiters.cc. Each server keeps its own login.";
             OnFeatureChanged(null);
         }

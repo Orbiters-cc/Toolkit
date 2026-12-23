@@ -214,6 +214,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (!refit && OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && ScreenDraws(n4n0, thumbnailBytes) && HasLight(n4n0) == light)
                 return;
             if (found.menuIndex < 0) throw new InvalidOperationException("This N4N0's menu was changed: add it again.");
+            // Before anything of this N4N0 changes: files still to be made need the project's scripts to compile. (A light it
+            // has not yet gets its range when it is added: its files count as still to be made.)
+            var lamp = n4n0.Find(LightObject);
+            if (light && lamp == null || !Ready(Made(SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, HasPlayer(n4n0),
+                    light ? lamp.GetComponent<UnityEngine.Light>().range : LightRange))))
+                ScriptErrors.Check();
             SetScreenThumbnails(n4n0, thumbnailBytes);
             SetLightObject(n4n0, light);
             float range = light ? n4n0.Find(LightObject).GetComponent<UnityEngine.Light>().range : LightRange;
@@ -280,7 +286,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
             return null;
         }
 
-        // The controller, parameters and menu for a choice of options, made once in their shared folder.
         /// <summary>
         /// Takes the assets in <paramref name="folder"/> out of the Undo history (batch 1216). Building a controller records an
         /// Undo step for each layer, state and blend tree child: Ctrl+Z after the change that made them took them out of the
@@ -306,8 +311,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             tree.children = children;
         }
 
-        private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
-            int thumbnailBytes, bool light, bool player, float range)
+        private static string SharedFolder(int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool player, float range)
         {
             string folder = OptionsFolder + "Text slots " + textSync + (walkBoost ? " + walk boost" : "") + (replace ? " + screen in VR" : "") +
                             (thumbnailBytes != DefaultThumbnailBytes ? " + " + thumbnailBytes + " B thumbnails" : "") + (light ? " + light" : "") +
@@ -315,11 +319,25 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The fitted lamp range is part of the manual clips when a player shares the light.
             if (light && player && range != LightRange)
                 folder += " " + range.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " m";
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
-            var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
-            var menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset");
-            if (controller != null && parameters != null && menu != null) return (controller, parameters, menu);
+            return folder;
+        }
+
+        private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Made(string folder) =>
+            (AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"), AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset"),
+                AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset"));
+
+        private static bool Ready((AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) made) =>
+            made.controller != null && made.parameters != null && made.menu != null;
+
+        // The controller, parameters and menu for a choice of options, made once in their shared folder.
+        private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
+            int thumbnailBytes, bool light, bool player, float range)
+        {
+            string folder = SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, player, range);
+            var made = Made(folder);
+            if (Ready(made)) return made;
             if (VrcFury.Writer == null) throw new InvalidOperationException("Install VRCFury in Creator Companion to change N4N0's options.");
+            ScriptErrors.Check();
             if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
             System.IO.Directory.CreateDirectory(folder); AssetDatabase.ImportAsset(folder);
             var root = new GameObject("N4N0 options");
@@ -327,8 +345,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
             ForgetUndo(folder);
-            return (AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller"), AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset"),
-                AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(folder + "/Menu.asset"));
+            return Made(folder);
         }
     }
 }

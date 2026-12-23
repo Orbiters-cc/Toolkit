@@ -81,6 +81,47 @@ public sealed class AnimationIndexTests
         return (root, skin, ears, descriptor);
     }
 
+    // Asked for a controller's clips, Unity builds the controller and prints what it finds wrong in the person's own (a blend
+    // tree or a transition on a parameter that is not there), from the Checks: they are read without that, and are the same.
+    [Test] public void AControllersClipsAreReadWithoutBuildingIt()
+    {
+        AnimationClip C(string name) => Clip(name, (Shape("Skin", name), AnimationCurve.Constant(0, 1, 1)));
+        var (one, two, three, nested, synced, other) = (C("one"), C("two"), C("three"), C("nested"), C("synced"), C("other"));
+        var controller = Own(new AnimatorController());
+        controller.AddLayer("Base");
+        var machine = controller.layers[0].stateMachine;
+        var first = machine.AddState("First"); first.motion = one;
+        var tree = Own(new BlendTree { name = "Tree", blendParameter = "Not There" });
+        tree.AddChild(two, 0);
+        var inner = Own(new BlendTree { name = "Inner", blendParameter = "Not There" });
+        inner.AddChild(three, 0);
+        tree.AddChild(inner, 1);
+        machine.AddState("Blend").motion = tree;
+        machine.AddStateMachine("Sub").AddState("Nested").motion = nested;
+        first.AddTransition(machine.states[1].state).AddCondition(AnimatorConditionMode.If, 0, "Not There Either");
+        var follows = new AnimatorControllerLayer { name = "Synced", syncedLayerIndex = 0, stateMachine = Own(new AnimatorStateMachine()) };
+        follows.SetOverrideMotion(first, synced);
+        controller.AddLayer(follows);
+
+        var read = AvatarUsage.ClipsOf(controller);
+        UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+        CollectionAssert.AreEquivalent(new[] { one, two, three, nested, synced }, read);
+        UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+        try { CollectionAssert.AreEquivalent(controller.animationClips.Where(c => c != null).Distinct(), read, "The ones Unity names"); }
+        finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
+
+        UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+        try
+        {
+            var replaces = Own(new AnimatorOverrideController(controller));
+            replaces[one] = other;
+            CollectionAssert.AreEquivalent(new[] { other, two, three, nested, synced }, AvatarUsage.ClipsOf(replaces));
+            CollectionAssert.AreEquivalent(replaces.animationClips.Where(c => c != null).Distinct(), AvatarUsage.ClipsOf(replaces));
+        }
+        finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
+        CollectionAssert.IsEmpty(AvatarUsage.ClipsOf(null));
+    }
+
     // The answer before the index: every clip of the avatar read again (BlendShapePruning.Used's animation part, 0.4.17).
     private static HashSet<string> ReadingEveryClip(GameObject avatarRoot, SkinnedMeshRenderer renderer, bool constantsUnused)
     {

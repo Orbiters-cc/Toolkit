@@ -3,6 +3,8 @@ using System;
 using UnityEditor;
 public static class OrbitersEnvironment
 {
+    /// <summary>What every tool says beside the switch.</summary>
+    public const string DevelopmentWarning = "For development only. Orbiters' tools then talk to a server on this computer instead of Orbiters.";
     /// <summary>Raised when the server switches between production and development (each has its own account).</summary>
     public static event Action Changed;
     public static bool IsDevelopment

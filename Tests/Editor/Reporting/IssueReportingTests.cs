@@ -127,6 +127,48 @@ namespace Orbiters.Toolkit.Editor.Tests
             TestNamespaces = new[] { space + ".Editor.Tests" }
         });
 
+        // What a fit measured is shown to the person and joins the trail; it is no fault to report (107 of ReFit's reports).
+        [Test]
+        public void AToolsOutcomesOnlyJoinItsTrail()
+        {
+            string key = "OrbitersIssueReportingTests_" + Guid.NewGuid().ToString("N");
+            keys.Add(key);
+            var reporter = new OrbitersIssueReporter(new IssueReporterOptions
+            {
+                ToolName = "Test Tool", SettingsKey = key, Namespaces = new[] { "Orbiters.TestTool." },
+                IsOutcome = (message, type) => message == "boom" ? throw new InvalidOperationException() : message.StartsWith("measured:", StringComparison.Ordinal)
+            }) { IsQuiet = _ => false, TestsSeen = _ => { } };
+            reporter.Refresh();
+            var now = DateTime.UtcNow;
+            Assert.False(reporter.Accept("measured: 12 mm", ToolStack, LogType.Warning, now), "An outcome is no report.");
+            Assert.False(reporter.IsOwnLog("measured: 12 mm", ToolStack, LogType.Warning));
+            Assert.AreEqual(1, reporter.Trail.Count, "It says what happened before a report.");
+            Assert.True(reporter.Accept("measured: this threw", ToolStack, LogType.Exception, now), "An exception always is one.");
+            Assert.True(reporter.Accept("Something failed", ToolStack, LogType.Warning, now));
+            Assert.True(reporter.Accept("boom", ToolStack, LogType.Warning, now), "A tool's rule that throws hides nothing.");
+        }
+
+        // A computer set to send from Info while that was offered (every success of the tool was a report) sends from Warning.
+        [Test]
+        public void InfoIsNeverSentOnItsOwn()
+        {
+            string key = "OrbitersIssueReportingTests_" + Guid.NewGuid().ToString("N");
+            EditorPrefs.SetInt(key + "_MinIssueSeverity", 1);
+            var reporter = Reporter(new List<Sent>(), key: key);
+            keys.Add(key);
+            var now = DateTime.UtcNow;
+            Assert.AreEqual(2, reporter.MinSeverityLevel);
+            Assert.False(reporter.Accept("Downloaded", ToolStack, LogType.Log, now));
+            Assert.AreEqual(1, reporter.Trail.Count, "It still goes along with a report.");
+            Assert.True(reporter.Accept("A warning", ToolStack, LogType.Warning, now));
+            reporter.MinSeverityLevel = 1;
+            Assert.AreEqual(2, reporter.MinSeverityLevel);
+            CollectionAssert.AreEqual(new[] { "Warning", "Error", "Exception" }, OrbitersIssueReporter.SendLevelNames);
+            reporter.SendLevel = 2;
+            Assert.AreEqual(4, reporter.MinSeverityLevel);
+            Assert.AreEqual(2, reporter.SendLevel);
+        }
+
         [Test]
         public void EachLogBelongsToOneToolAtMost()
         {

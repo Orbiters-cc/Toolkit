@@ -167,11 +167,66 @@ namespace Orbiters.Toolkit.Editor.VRChat.Optimization
         {
             var seen = new HashSet<(AnimationClip, Transform)>();
             foreach (var (controller, animatorRoot, _) in Animators(root))
-                foreach (var clip in controller.animationClips)
-                    if (clip != null && seen.Add((clip, animatorRoot))) yield return (clip, animatorRoot);
+                foreach (var clip in ClipsOf(controller))
+                    if (seen.Add((clip, animatorRoot))) yield return (clip, animatorRoot);
             foreach (var animation in root.GetComponentsInChildren<Animation>(true))
                 foreach (var clip in LegacyAnimationClips.Of(animation))
                     if (seen.Add((clip, animation.transform))) yield return (clip, animation.transform);
+        }
+
+        /// <summary>
+        /// The clips a controller plays, read from its layers and states. Asking Unity for them (animationClips) makes it build
+        /// the controller, and print what it finds wrong in the person's own controller as errors of the tool that asked. An
+        /// override controller gives its base's clips, each as it replaces it.
+        /// </summary>
+        public static IReadOnlyCollection<AnimationClip> ClipsOf(RuntimeAnimatorController controller)
+        {
+            var clips = new HashSet<AnimationClip>();
+            var seen = new HashSet<Object>();
+            void Motion(Motion motion)
+            {
+                if (motion == null || !seen.Add(motion)) return;
+                if (motion is AnimationClip clip) clips.Add(clip);
+                else if (motion is BlendTree tree)
+                    foreach (var child in tree.children) Motion(child.motion);
+            }
+            void Machine(AnimatorStateMachine machine)
+            {
+                if (machine == null || !seen.Add(machine)) return;
+                foreach (var state in machine.states) Motion(state.state != null ? state.state.motion : null);
+                foreach (var child in machine.stateMachines) Machine(child.stateMachine);
+            }
+            // The states of a synced layer: every state of the layer it follows, each with the motion this layer gives it.
+            void Synced(AnimatorControllerLayer layer, AnimatorStateMachine machine, HashSet<AnimatorStateMachine> walked)
+            {
+                if (machine == null || !walked.Add(machine)) return;
+                foreach (var state in machine.states) if (state.state != null) Motion(layer.GetOverrideMotion(state.state));
+                foreach (var child in machine.stateMachines) Synced(layer, child.stateMachine, walked);
+            }
+            switch (controller)
+            {
+                case AnimatorController animator:
+                    var layers = animator.layers;
+                    foreach (var layer in layers)
+                    {
+                        Machine(layer.stateMachine);
+                        if (layer.syncedLayerIndex >= 0 && layer.syncedLayerIndex < layers.Length)
+                            Synced(layer, layers[layer.syncedLayerIndex].stateMachine, new HashSet<AnimatorStateMachine>());
+                    }
+                    break;
+                case AnimatorOverrideController overrides:
+                    foreach (var original in ClipsOf(overrides.runtimeAnimatorController))
+                    {
+                        var played = overrides[original];
+                        clips.Add(played != null ? played : original);
+                    }
+                    break;
+                case null: break;
+                default:
+                    clips.UnionWith(controller.animationClips.Where(c => c != null));
+                    break;
+            }
+            return clips;
         }
 
         public string PathOf(Transform transform) => AnimationUtility.CalculateTransformPath(transform, Root.transform);

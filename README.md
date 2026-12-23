@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.31 — 2026-12-23
+
+- **A project with script errors is told so before N4N0 or a held prop is set up.** Unity gives no VRChat behaviours on new animator states while a project's scripts do not compile, so adding or updating N4N0 stopped halfway with an exception that said nothing. It now says to fix the errors in the Console first, before anything on the avatar or in the project changes (`ScriptErrorsException`).
+- The server switch in Orbiters Settings says that Development is for development only (`OrbitersEnvironment.DevelopmentWarning`).
+- The avatar's animations are listed straight from its controllers (`AvatarUsage.ClipsOf`): Unity's own list logged an error on a controller with an empty layer.
+- Diagnostics: what a tool measured on the person's own models can join its trail without being a report (`IssueReporterOptions.IsOutcome`), and Info is no longer a level that sends (Warning, Error or Fatal; an earlier choice of Info counts as Warning).
+
 ## 0.5.30 — 2026-12-22
 
 - **Depth of field is a lens now**, in the photoshoot and in N4N0's thumbnail studio: a focus (the avatar's eyes as before, what lies under a point of the picture, or a distance), a lens shape (round, hexagon, pentagon, octagon, star, or a gaussian), how much of the blur shows before the focus and behind it, and how much lights stand out (Bokeh). Its amount is the lens's aperture. What is behind the focus and what is before it are blurred apart, so a sharp avatar keeps its outline and a blurred hand spreads over what is behind it. The blur has no noise: a shiny ball out of focus was a cloud of dots. Saved with the photoshoot's setup; a setup or an N4N0 from before keeps its amount, focused on the eyes; a reference sheet always focuses on the avatar.

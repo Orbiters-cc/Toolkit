@@ -46,6 +46,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (folder == null || !folder.StartsWith("Assets/", StringComparison.Ordinal)) throw new ArgumentException("Create the " + what + " below Assets/.");
             string path = folder + "/" + prefabName;
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) throw new InvalidOperationException(folder + " already holds a " + what + ".");
+            ScriptErrors.Check();
             System.IO.Directory.CreateDirectory(folder); AssetDatabase.ImportAsset(folder);
             var root = new GameObject(rootName);
             try
@@ -459,7 +460,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>Entering <paramref name="state"/> sets these bools, on the owner only.</summary>
         internal static void Drive(AnimatorState state, params (string name, bool value)[] values)
         {
-            var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+            var driver = ScriptErrors.Driver(state);
             driver.localOnly = true;
             foreach (var (name, value) in values) driver.parameters.Add(new VRC_AvatarParameterDriver.Parameter { name = name, value = value ? 1 : 0 });
         }
@@ -467,7 +468,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>Entering <paramref name="state"/> sets these bools on every client (each its own copy: animator-only bools).</summary>
         internal static void DriveEverywhere(AnimatorState state, params (string name, bool value)[] values)
         {
-            var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+            var driver = ScriptErrors.Driver(state);
             driver.localOnly = false;
             foreach (var (name, value) in values) driver.parameters.Add(new VRC_AvatarParameterDriver.Parameter { name = name, value = value ? 1 : 0 });
         }

@@ -52,7 +52,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Checks
             var issues = new List<AvatarIssue>();
             var mobileShaders = MobileShaders();
             var materials = new HashSet<Material>(root.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials).Where(m => m != null));
-            foreach (var clip in AvatarUsage.Controllers(root).SelectMany(c => c.animationClips).Where(c => c != null).Distinct())
+            foreach (var clip in AvatarUsage.Controllers(root).SelectMany(AvatarUsage.ClipsOf).Distinct())
                 foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
                     foreach (var key in AnimationUtility.GetObjectReferenceCurve(clip, binding))
                         if (key.value is Material material) materials.Add(material);

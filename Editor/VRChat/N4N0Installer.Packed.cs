@@ -73,7 +73,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             for (int v = 0; v < values; v++)
             {
                 var state = HeldPropRig.State(controller, take, v.ToString(), Empty(name + " takes " + v));
-                var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+                var driver = ScriptErrors.Driver(state);
                 // Everyone else's client: the number from the bits (a driver that must run where its owner is not).
                 driver.localOnly = false;
                 driver.parameters.Add(new VRC.SDKBase.VRC_AvatarParameterDriver.Parameter { name = name, value = v });
@@ -90,7 +90,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static void DriveBits(AnimatorState state, string name, int value, bool localOnly)
         {
-            var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+            var driver = ScriptErrors.Driver(state);
             driver.localOnly = localOnly;
             for (int b = 0; b < PackedBits; b++)
                 driver.parameters.Add(new VRC.SDKBase.VRC_AvatarParameterDriver.Parameter { name = PackedBit(name, b), value = (value >> b) & 1 });
