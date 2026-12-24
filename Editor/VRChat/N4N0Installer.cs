@@ -70,15 +70,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary><see cref="TextSyncPrefix"/> and <paramref name="index"/>: "N4N0/Text/Sync3".</summary>
         public static string TextSync(int index) => TextSyncPrefix + index;
 
-        /// <summary>The N4N0s below <paramref name="root"/>, known by their touch contact.</summary>
+        /// <summary>
+        /// The N4N0s below <paramref name="root"/>, known by a part of theirs: the floating N4N0's touch contact, or, in the build of
+        /// one without the drone (<see cref="Drone"/>), its hand player or its capture kit.
+        /// </summary>
         internal static IEnumerable<Transform> FindAll(GameObject root) => root == null ? Enumerable.Empty<Transform>() :
-            root.GetComponentsInChildren<VRCContactReceiver>(true).Where(r => r.parameter == Touch).Select(r => RootOf(r.transform)).Where(o => o != null).ToList();
+            root.GetComponentsInChildren<Transform>(true).Where(t => t.Find(Shown) != null && (Touched(t) || HasPlayer(t) || HasCapture(t))).ToList();
 
-        private static Transform RootOf(Transform touch)
+        private static bool Touched(Transform n4n0)
         {
-            for (var root = touch.parent; root != null; root = root.parent)
-                if (root.Find(Toucher) == touch) return root;
-            return null;
+            var touch = n4n0.Find(Toucher);
+            return touch != null && touch.TryGetComponent(out VRCContactReceiver receiver) && receiver.parameter == Touch;
         }
 
         [InitializeOnLoadMethod]
@@ -95,24 +97,25 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>
         /// Creates the N4N0 prefab with its controller, menu, parameters, shaders, glyph atlas, meshes and materials in
         /// <paramref name="folder"/>; <paramref name="textSync"/> (4, 8 or 16) is its number of text sync values: more
-        /// fill the panel sooner and cost more of the avatar's synced bits (1 + 8 + 1 + 8 + 8 per value);
+        /// fill the panel sooner and cost more of the avatar's synced bits (<see cref="Bits"/>);
         /// <paramref name="thumbnailBytes"/> (72 or 128, 128 with 8 text sync values or more) the size of each thumbnail
-        /// its screen keeps.
+        /// its screen keeps; <paramref name="drone"/> whether its drone is on from the start (<see cref="Drone"/>: off, a choice of
+        /// whoever wears it).
         /// </summary>
-        public static string CreatePrefab(string folder, int textSync = DefaultTextSync, int thumbnailBytes = DefaultThumbnailBytes)
+        public static string CreatePrefab(string folder, int textSync = DefaultTextSync, int thumbnailBytes = DefaultThumbnailBytes, bool drone = false)
         {
             if (!HeldPropRig.SendersCanBeLocalOnly)
                 throw new InvalidOperationException("N4N0 needs VRChat SDK 3.7.6 or newer (its contact senders are local only): update the VRChat SDK packages of this project.");
             if (!TextSyncCounts.Contains(textSync)) throw new ArgumentOutOfRangeException(nameof(textSync), "N4N0 has 4, 8 or 16 text sync values.");
             if (!OfferedThumbnailBytes.Contains(thumbnailBytes) || !ScreenFits(textSync, thumbnailBytes))
                 throw new ArgumentOutOfRangeException(nameof(thumbnailBytes), "N4N0's thumbnails are 72 or 128 bytes, 128 with 8 text sync values or more.");
-            string path = SavePrefab(folder, PrefabName, "N4N0", "N4N0", root => Build(root, folder, textSync, thumbnailBytes));
+            string path = SavePrefab(folder, PrefabName, "N4N0", "N4N0", root => Build(root, folder, textSync, thumbnailBytes, drone));
             // Its files are made, not edited: Ctrl+Z after making them would empty its controllers (ForgetUndo).
             ForgetUndo(folder);
             return path;
         }
 
-        private static void Build(GameObject root, string folder, int textSync, int thumbnailBytes)
+        private static void Build(GameObject root, string folder, int textSync, int thumbnailBytes, bool drone)
         {
             // Everything N4N0 has. N4N0/Visible turns off the bot alone (its Stay frame below: N4N0 on its tether) and its
             // beams; the menu's screen, contacts and place stay (N4N0Installer.Controller, BotLayer).
@@ -212,7 +215,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             screen.localBounds = new Bounds(new Vector3(.15f, 0, -.1f), Vector3.one * 1.4f);
             Quiet(screen);
 
-            BuildController(root, folder, textSync, thumbnailBytes: thumbnailBytes);
+            BuildController(root, folder, textSync, thumbnailBytes: thumbnailBytes, drone: drone);
             // Its files in N4N0's folder, which a gallery package carries.
             AddScreen(root.transform, folder, thumbnailBytes);
             panel.gameObject.SetActive(false);
@@ -228,6 +231,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The "hit by a prop" receiver (N4N0Installer.PropHit): whoever wears N4N0 can be reached by another player's prop.
             // Around the body, not the bot, and kept in both platforms' builds.
             AddPropHitReceiver(root.transform);
+            SetDroneObjects(root.transform, drone);
         }
 
         /// <summary>

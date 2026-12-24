@@ -13,20 +13,26 @@ using Object = UnityEngine.Object;
 namespace Orbiters.Toolkit.Editor.VRChat
 {
     /// <summary>
-    /// N4N0's light (Orbiters contracts' Docs/n4n0.md, the Light option on N4N0's card): N4N0 becomes a light, for a
-    /// dark world or a photo. A point light under N4N0, without shadows, lit in one of eight colours at a brightness
-    /// from 0 to 1; N4N0's patterns take the light's colour. Stay there leaves N4N0 (and its light) where it is in the
-    /// world, a steady light, until turned off. Everyone around sees it (13 synced bits). Orbiters - N4N0 sets it from
-    /// N4N0's menu, and N4N0 › Light in the expressions menu does too.
+    /// N4N0's light (Orbiters contracts' Docs/n4n0.md, the Light option on N4N0's card): a light beside its wearer's head, for
+    /// a dark world or a photo. A point light without shadows, lit in one of eight colours at a brightness from 0 to 1; with the
+    /// drone (<see cref="Drone"/>) it is where N4N0 floats, and N4N0's patterns take its colour. Stay there leaves it (and N4N0)
+    /// where it is in the world, a steady light, until turned off. Everyone around sees it (13 synced bits). Orbiters - N4N0 sets
+    /// it from its menu, and N4N0 › Light in the expressions menu does too. The hand player's video lights its surroundings
+    /// with the same light, so it is no part of the drone: hidden or left out, the drone takes no light with it.
     /// </summary>
     public static partial class N4N0Installer
     {
         /// <summary>On (synced, not saved), its colour (an index of <see cref="LightColors"/>) and brightness (synced, saved).</summary>
         public const string Light = "N4N0/Light/On", LightColor = "N4N0/Light/Color", LightLevel = "N4N0/Light/Level";
-        /// <summary>Synced, not saved: N4N0 stays where it is in the world (N4N0 › Light › Stay there) instead of following.</summary>
+        /// <summary>Synced, not saved: the light, and N4N0 with it, stays where it is in the world (N4N0 › Light › Stay there) instead of following.</summary>
         public const string LightStay = "N4N0/Light/Stay";
         public const float LightLevelDefault = .6f;
-        internal const string LightObject = Hop + "/Light";
+        internal const string LightObject = Shown + "/Light";
+        // Where the light is beside its wearer: a frame at the head's rest carried by the hips, as Stay (the light's own, which its
+        // layer freezes in the world), the drone's place in it, and with the drone a point that is on N4N0 while it shows.
+        internal const string LightPlace = Shown + "/Light place", LightRest = LightPlace + "/Rest", LightPoint = LightPlace + "/Point";
+        // Before Toolkit 0.5.34 the light hung under the floating N4N0, and went out with it.
+        internal const string LightOnTheDrone = Hop + "/Light";
         // How far the light reaches at ReferenceEyes (Bind scales it with the avatar), and its intensity at level 0 and 1.
         internal const float LightRange = 5f, LightDim = .15f, LightBright = 3f;
 
@@ -42,24 +48,57 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>Whether a placed N4N0 has its light.</summary>
         public static bool HasLight(Transform n4n0)
         {
-            var light = n4n0 != null ? n4n0.Find(LightObject) : null;
-            return light != null && light.GetComponent<UnityEngine.Light>() != null;
+            return n4n0 != null && new[] { LightObject, LightOnTheDrone }.Select(n4n0.Find).Any(t => t != null && t.GetComponent<UnityEngine.Light>() != null);
         }
 
-        /// <summary>Adds the light under a placed N4N0, or takes it away (with Undo).</summary>
-        internal static void SetLightObject(Transform n4n0, bool on)
+        // Whether the light's objects are this version's for an N4N0 with or without the drone.
+        private static bool LightSet(Transform n4n0, bool on, bool drone)
         {
-            var existing = n4n0.Find(LightObject);
-            if (!on)
+            if (!on) return !HasLight(n4n0);
+            var light = n4n0.Find(LightObject);
+            return light != null && light.GetComponent<UnityEngine.Light>() != null && n4n0.Find(LightRest) != null && n4n0.Find(LightPoint) != null == drone;
+        }
+
+        /// <summary>
+        /// Adds the light to a placed N4N0, or takes it away (with Undo). With the <paramref name="drone"/> it is on N4N0 while it
+        /// shows, and beside its wearer's head, where N4N0 would be, while it is hidden.
+        /// </summary>
+        internal static void SetLightObject(Transform n4n0, bool on, bool drone)
+        {
+            if (LightSet(n4n0, on, drone)) return;
+            foreach (var path in new[] { LightOnTheDrone, LightObject, LightPlace })
             {
+                var existing = n4n0.Find(path);
                 if (existing != null) Undo.DestroyObjectImmediate(existing.gameObject);
-                return;
             }
-            if (existing != null) return;
-            var hop = n4n0.Find(Hop) ?? throw new InvalidOperationException("This N4N0 was modified: add it again.");
+            if (!on) return;
+            var shown = n4n0.Find(Shown);
+            var head = n4n0.Find(Head);
+            var hop = n4n0.Find(Hop);
+            // An N4N0 from before the hips' frame hangs from its head.
+            var rest = n4n0.Find(HipsAnchor) ?? head;
+            if (shown == null || head == null || drone && hop == null) throw new InvalidOperationException("This N4N0 was modified: add it again.");
+            VRCParentConstraint Follow(Transform at, params Transform[] sources)
+            {
+                var follow = at.gameObject.AddComponent<VRCParentConstraint>();
+                for (int i = 0; i < sources.Length; i++) follow.Sources.Add(new VRCConstraintSource(sources[i], i == sources.Length - 1 ? 1 : 0, Vector3.zero, Vector3.zero));
+                follow.IsActive = true; follow.Locked = true;
+                return follow;
+            }
+            var frame = Child(shown, "Light place");
+            Undo.RegisterCreatedObjectUndo(frame.gameObject, "N4N0 light");
+            Follow(frame, rest);
+            var place = Child(frame, "Rest");
+            // On N4N0 while it shows, at its rest while it is hidden (BotLayer).
+            if (drone)
+            {
+                var point = Child(frame, "Point");
+                Follow(point, place, hop);
+                place = point;
+            }
             var go = new GameObject("Light");
             Undo.RegisterCreatedObjectUndo(go, "N4N0 light");
-            go.transform.SetParent(hop, false);
+            go.transform.SetParent(shown, false);
             var light = go.AddComponent<UnityEngine.Light>();
             light.type = LightType.Point;
             light.shadows = LightShadows.None;
@@ -67,17 +106,15 @@ namespace Orbiters.Toolkit.Editor.VRChat
             light.renderMode = LightRenderMode.ForcePixel;
             light.color = LightColors[0].color;
             light.intensity = Mathf.Lerp(LightDim, LightBright, LightLevelDefault);
+            var held = Follow(go.transform, place);
             if (HasPlayer(n4n0))
             {
-                var place = go.AddComponent<VRCParentConstraint>();
-                place.Sources.Add(new VRCConstraintSource(hop, 1, Vector3.zero, Vector3.zero));
                 // The screen faces -Z. Equally weighted ends keep the light centred at every width.
                 foreach (var end in new[] { HandScreenInstaller.Frame, HandScreenInstaller.Far })
-                    place.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * VideoOffset, Vector3.zero));
-                place.IsActive = true; place.Locked = true;
+                    held.Sources.Add(new VRCConstraintSource(n4n0.Find(PlayerRoot + "/" + end), 0, Vector3.back * VideoOffset, Vector3.zero));
                 AddVideoSpill(go.transform);
             }
-            FitLight(light);
+            FitLight(n4n0, light);
             // The animator turns it on.
             go.SetActive(false);
         }
@@ -168,17 +205,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
             renderer.enabled = false;
         }
 
-        // As far as N4N0 is large: the light's range never scales with its object.
-        private static void FitLight(UnityEngine.Light light)
+        // As far, and as far beside the eyes, as Bind made N4N0 large (its head's scale): the light's range never scales with
+        // its object. The player and its constraint offsets stay in metres, and the video's glow with them.
+        private static void FitLight(Transform n4n0, UnityEngine.Light light)
         {
-            float size = Mathf.Abs(light.transform.lossyScale.x);
-            light.range = LightRange * size;
-            // Bind scales the companion to the avatar's eyes. The player and its
-            // constraint offsets stay in metres.
+            var head = n4n0.Find(Head);
+            light.range = LightRange * Mathf.Abs(head.lossyScale.x);
+            var place = n4n0.Find(LightPlace);
+            var rest = n4n0.Find(LightRest);
+            Undo.RecordObjects(new Object[] { place, rest, light.transform }, "Fit N4N0");
+            place.localScale = head.localScale;
+            place.SetPositionAndRotation(head.position, head.rotation);
+            var eyes = n4n0.Find(Gaze);
+            rest.localPosition = (eyes != null ? eyes.localPosition : DefaultEyes) + N4N0FromEyes;
+            light.transform.SetPositionAndRotation(rest.position, rest.rotation);
             var spill = light.transform.Find("Video spill");
             if (spill == null) return;
             Undo.RecordObject(spill, "Fit N4N0");
-            spill.localScale = Vector3.one / Mathf.Max(size, 1e-4f);
+            spill.localScale = Vector3.one / Mathf.Max(Mathf.Abs(light.transform.lossyScale.x), 1e-4f);
         }
 
         /// <summary>Fits a placed N4N0's light to how large Bind made it.</summary>
@@ -188,11 +232,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (light == null) return;
             Undo.RecordObject(light, "Fit N4N0");
             float previous = light.range;
-            FitLight(light);
+            FitLight(n4n0, light);
             if (previous != light.range && HasPlayer(n4n0))
             {
                 var options = OptionsOf(n4n0);
-                ApplyOptions(n4n0, options.textSync, options.walkBoost, options.replace, options.thumbnailBytes, true, refit: true);
+                ApplyOptions(n4n0, options.textSync, options.walkBoost, options.replace, options.thumbnailBytes, true, HasDrone(n4n0), refit: true);
             }
         }
 
@@ -201,7 +245,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// per colour, its brightness a blend of a dim and a bright clip; each state sets everything the layer animates (the
         /// light's object, colour and intensity), off included, so any Write Defaults leave nothing behind.
         /// </summary>
-        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool player, float manualRange)
+        private static void LightController(AnimatorController controller, string folder, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool player, float manualRange, bool drone)
         {
             var machine = Layer(controller, "Light");
             var off = new AnimationClip { name = "Light off" };
@@ -239,17 +283,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
             parameters.Add(Parameter(LightLevel, type: VRCExpressionParameters.ValueType.Float, saved: true, defaultValue: LightLevelDefault));
             parameters.Add(Parameter(LightStay));
 
-            // Stay there: N4N0's stay frame frozen in the world (each client where it sees N4N0 then), following again after.
+            // Stay there: the light's frame frozen in the world (each client where it sees the light then), following again
+            // after; and N4N0's own with the drone, whose light is on N4N0 while it shows.
             controller.AddParameter(LightStay, AnimatorControllerParameterType.Bool);
             var stays = Layer(controller, "Light stay");
             AnimationClip Frozen(string name, bool on)
             {
                 var clip = new AnimationClip { name = name };
-                Curve(clip, StayFrame, typeof(VRCParentConstraint), "FreezeToWorld", on ? 1 : 0);
+                Curve(clip, LightPlace, typeof(VRCParentConstraint), "FreezeToWorld", on ? 1 : 0);
+                if (drone) Curve(clip, StayFrame, typeof(VRCParentConstraint), "FreezeToWorld", on ? 1 : 0);
                 return clip;
             }
-            var following = HeldPropRig.State(controller, stays, "Following", Frozen("N4N0 following", false));
-            var staying = HeldPropRig.State(controller, stays, "Staying", Frozen("N4N0 staying", true));
+            var following = HeldPropRig.State(controller, stays, "Following", Frozen("Light following", false));
+            var staying = HeldPropRig.State(controller, stays, "Staying", Frozen("Light staying", true));
             stays.defaultState = following;
             Transition(following, staying, (LightStay, AnimatorConditionMode.If, 0));
             Transition(staying, following, (LightStay, AnimatorConditionMode.IfNot, 0));

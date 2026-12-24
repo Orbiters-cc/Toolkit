@@ -493,7 +493,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var kept = before?.Where(a => a != null).ToList();
             if (kept == null || kept.Count == 0) return;
-            foreach (var group in ItemParts.Of(n4n0.gameObject).Where(p => p.Part.renderer == MenuRenderer).GroupBy(p => p.Item))
+            foreach (var group in ItemParts.All(n4n0.gameObject).Where(p => p.Part.renderer == MenuRenderer).GroupBy(p => p.Item))
             {
                 var first = group.First();
                 var choices = group.Select(p => (p.Part, ItemParts.VariantOf(kept.FirstOrDefault(a => a.part == p.Part.key), p.PartsPath, p.Part)))

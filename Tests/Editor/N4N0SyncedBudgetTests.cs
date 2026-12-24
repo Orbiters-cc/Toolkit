@@ -51,24 +51,28 @@ public class N4N0SyncedBudgetTests
 
     private static int Cost(VRCExpressionParameters parameters) => parameters.CalcTotalCost();
 
-    // Every N4N0 the gallery and its card can give: the fewest text slots, the default, with the light, and everything on.
-    [TestCase(4, false, false, false, 128, BudgetMinimal)]
-    [TestCase(8, false, false, false, 72, BudgetDefault)]
-    [TestCase(8, true, false, false, 72, BudgetLight)]
-    [TestCase(8, true, true, true, 128, BudgetLight)]
-    public void EachSetStaysWithinItsBudgetWithTheHandPlayersRoom(int textSync, bool light, bool walkBoost, bool replace, int thumbnailBytes, int budget)
+    // Every N4N0 the gallery and its card can give: the fewest text slots, the default, with the light, and everything on;
+    // and without the drone, 11 bits fewer.
+    [TestCase(4, false, false, false, 128, true, BudgetMinimal)]
+    [TestCase(8, false, false, false, 72, true, BudgetDefault)]
+    [TestCase(8, true, false, false, 72, true, BudgetLight)]
+    [TestCase(8, true, true, true, 128, true, BudgetLight)]
+    [TestCase(4, false, false, false, 72, false, BudgetMinimal - 11)]
+    [TestCase(8, false, true, false, 72, false, BudgetDefault - 11)]
+    [TestCase(8, true, true, false, 72, false, BudgetLight - 11)]
+    public void EachSetStaysWithinItsBudgetWithTheHandPlayersRoom(int textSync, bool light, bool walkBoost, bool replace, int thumbnailBytes, bool drone, int budget)
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         if (!N4N0Installer.ScreenFits(textSync, thumbnailBytes)) thumbnailBytes = N4N0Installer.DefaultThumbnailBytes;
         var root = new GameObject("N4N0 budget");
         try
         {
-            N4N0Installer.BuildController(root, AssetDatabase.IsValidFolder(folder) ? folder : Folder(), textSync, walkBoost, replace, thumbnailBytes, light);
+            N4N0Installer.BuildController(root, AssetDatabase.IsValidFolder(folder) ? folder : Folder(), textSync, walkBoost, replace, thumbnailBytes, light, drone: drone);
         }
         finally { Object.DestroyImmediate(root); }
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset");
         int bits = Cost(parameters);
-        Assert.AreEqual(N4N0Installer.Bits(textSync) + (light ? N4N0Installer.LightBits : 0), bits, "what N4N0's card says it costs");
+        Assert.AreEqual(N4N0Installer.Bits(textSync) + (drone ? N4N0Installer.DroneBits : 0) + (light ? N4N0Installer.LightBits : 0), bits, "what N4N0's card says it costs");
         // The hand player is built in from screen version 19: its 4 bits are in N4N0's cost.
         int withPlayer = bits;
         CollectionAssert.IsSubsetOf(N4N0Installer.HandPlayerReserved.ToList(), parameters.parameters.Where(p => p.networkSynced).Select(p => p.name).ToList(), "the hand player's room is taken by it");
@@ -108,7 +112,7 @@ public class N4N0SyncedBudgetTests
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
         var root = new GameObject("N4N0 packed");
-        try { N4N0Installer.BuildController(root, Folder(), 8, light: true); }
+        try { N4N0Installer.BuildController(root, Folder(), 8, light: true, drone: true); }
         finally { Object.DestroyImmediate(root); }
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(folder + "/Parameters.asset").parameters;
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0.controller");
@@ -164,7 +168,7 @@ public class N4N0SyncedBudgetTests
     public void TheMobileN4N0TakesTheBitsBackToo()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        N4N0Installer.CreatePrefab(Folder());
+        N4N0Installer.CreatePrefab(Folder(), drone: true);
         var mobile = AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/N4N0 mobile.controller");
         Assert.IsNotNull(mobile);
         CheckPacked(mobile, N4N0Installer.State);
@@ -179,7 +183,7 @@ public class N4N0SyncedBudgetTests
     public void EveryoneElseTakesThePlaceAndSizeFromTheTextChannel(int textSync)
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(Folder(), textSync));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(Folder(), textSync, drone: true));
         var root = Object.Instantiate(prefab);
         SceneManager.MoveGameObjectToScene(root, scene);
         graph = PlayableGraph.Create("N4N0 place block test");

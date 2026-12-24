@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.ScriptableObjects;
+using VRC.SDK3.Dynamics.Constraint.Components;
 using static Orbiters.Toolkit.Editor.VRChat.HeldPropRig;
 
 namespace Orbiters.Toolkit.Editor.VRChat
@@ -82,87 +83,99 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// overlay (<see cref="ScreenReplace"/>'s default). Every N4N0 has the screen (<see cref="ScreenController"/>).</param>
         /// <param name="thumbnailBytes">The bytes of each thumbnail the screen keeps, 72 or 128 (<see cref="ScreenThumbnailBytes"/>'s default).</param>
         /// <param name="light">Adds the light's parameters, layer and submenu (<see cref="LightController"/>).</param>
+        /// <param name="drone">With the drone (<see cref="Drone"/>): N4N0 floating beside its wearer, its speech panel, its menu on
+        /// a screen, the link card and the screen mirror. Without it none of their parameters, layers or menu entries are there.</param>
         internal static void BuildController(GameObject root, string folder, int textSync, bool walkBoost = false, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes,
-            bool light = false, bool player = true, float manualRange = LightRange)
+            bool light = false, bool player = true, float manualRange = LightRange, bool drone = false)
         {
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/N4N0.controller");
-            controller.AddParameter(new AnimatorControllerParameter { name = Visible, type = AnimatorControllerParameterType.Bool, defaultBool = true });
-            controller.AddParameter(State, AnimatorControllerParameterType.Int);
+            if (drone)
+            {
+                controller.AddParameter(new AnimatorControllerParameter { name = Visible, type = AnimatorControllerParameterType.Bool, defaultBool = true });
+                controller.AddParameter(State, AnimatorControllerParameterType.Int);
+                controller.AddParameter(Touch, AnimatorControllerParameterType.Bool);
+                controller.AddParameter(Menu, AnimatorControllerParameterType.Bool);
+                controller.AddParameter(CallMenu, AnimatorControllerParameterType.Bool);
+                controller.AddParameter(CallPick, AnimatorControllerParameterType.Float);
+                controller.AddParameter(TextVisible, AnimatorControllerParameterType.Bool);
+                // VRChat's: how loud its owner's voice is.
+                controller.AddParameter("Voice", AnimatorControllerParameterType.Float);
+                controller.AddParameter(Anger, AnimatorControllerParameterType.Float);
+                controller.AddParameter(Block, AnimatorControllerParameterType.Float);
+                for (int i = 0; i < textSync; i++) controller.AddParameter(Value(i), AnimatorControllerParameterType.Float);
+                for (int c = 0; c < Cells; c++) controller.AddParameter(Cell(c), AnimatorControllerParameterType.Float);
+            }
             controller.AddParameter(Talk, AnimatorControllerParameterType.Bool);
-            controller.AddParameter(Touch, AnimatorControllerParameterType.Bool);
             // Read by Orbiters - N4N0 over OSC only, as the walk boost.
             controller.AddParameter(Photo3DPeople, AnimatorControllerParameterType.Bool);
             controller.AddParameter(Photo3DWorld, AnimatorControllerParameterType.Bool);
-            controller.AddParameter(Menu, AnimatorControllerParameterType.Bool);
-            foreach (var button in new[] { CallMenu, CallGo, CallEnd }) controller.AddParameter(button, AnimatorControllerParameterType.Bool);
-            controller.AddParameter(CallPick, AnimatorControllerParameterType.Float);
-            controller.AddParameter(TextVisible, AnimatorControllerParameterType.Bool);
+            foreach (var button in new[] { CallGo, CallEnd }) controller.AddParameter(button, AnimatorControllerParameterType.Bool);
             controller.AddParameter(TextPointer, AnimatorControllerParameterType.Int);
             for (int i = 0; i < textSync; i++) controller.AddParameter(TextSync(i), AnimatorControllerParameterType.Float);
-            // VRChat's: how loud its owner's voice is, and whether this client is its owner's.
-            controller.AddParameter("Voice", AnimatorControllerParameterType.Float);
+            // VRChat's: whether this client is its owner's.
             controller.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
             // The Light option's, which the Colour layer reads (an N4N0 without the option never sets them: white).
             controller.AddParameter(Light, AnimatorControllerParameterType.Bool);
             controller.AddParameter(LightColor, AnimatorControllerParameterType.Int);
             controller.AddParameter(new AnimatorControllerParameter { name = LightLevel, type = AnimatorControllerParameterType.Float, defaultFloat = LightLevelDefault });
-            controller.AddParameter(Anger, AnimatorControllerParameterType.Float);
-            controller.AddParameter(Block, AnimatorControllerParameterType.Float);
-            for (int i = 0; i < textSync; i++) controller.AddParameter(Value(i), AnimatorControllerParameterType.Float);
             for (int stage = 1; stage <= ValueLag; stage++)
             for (int i = 0; i < textSync; i++) controller.AddParameter(TextLate(i, stage), AnimatorControllerParameterType.Float);
-            for (int c = 0; c < Cells; c++) controller.AddParameter(Cell(c), AnimatorControllerParameterType.Float);
             controller.AddParameter(new AnimatorControllerParameter { name = One, type = AnimatorControllerParameterType.Float, defaultFloat = 1 });
             // Read by Orbiters - N4N0 over OSC only: no layer uses it.
             if (walkBoost) controller.AddParameter(WalkBoost, AnimatorControllerParameterType.Float);
             // Written by the "hit by a prop" receiver, read by Orbiters - N4N0 over OSC only.
             controller.AddParameter(PropHit, AnimatorControllerParameterType.Bool);
 
-            // N4N0/Visible shows the bot; its menu (the screen, its contacts and place) opens and works without it.
-            BotLayer(controller, controller.layers[0].stateMachine);
-            ModelStates(controller, "State", Body, Hop, Anger, beam: true);
-            TintLayer(controller, "Colour", Body, Anger);
-            FacingLayer(controller, "Facing", Body);
-            TextPanelLayer(controller, Layer(controller, "Text visible"));
-            Blocks(controller, textSync);
-            Text(controller, textSync);
+            if (drone)
+            {
+                // N4N0/Visible shows the bot; its menu (the screen, its contacts and place) opens and works without it.
+                BotLayer(controller, controller.layers[0].stateMachine, light);
+                ModelStates(controller, "State", Body, Hop, Anger, beam: true);
+                TintLayer(controller, "Colour", Body, Anger);
+                FacingLayer(controller, "Facing", Body);
+                TextPanelLayer(controller, Layer(controller, "Text visible"));
+                Blocks(controller, textSync);
+            }
+            // The hand player reads the text channel's values too, as late as the panel does.
+            Text(controller, textSync, panel: drone);
             // N4N0/State reaches everyone else on 3 synced bits (screen version 18).
-            PackedLayers(controller, State);
+            if (drone) PackedLayers(controller, State);
+            // The layer a new controller starts with is the bot's.
+            else controller.RemoveLayer(0);
 
-            var parameters = new List<VRCExpressionParameters.Parameter>
-            {
-                Parameter(Visible, saved: true, defaultValue: 1),
-                // Local from screen version 18: its 3 bits are synced in its place (PackedLayers), set by its owner's animator.
-                Parameter(State, synced: false, type: VRCExpressionParameters.ValueType.Int),
-                // Local, but expression parameters all the same: OSC reads and sets those only.
-                Parameter(Talk, synced: false),
-                Parameter(Touch, synced: false),
-                Parameter(Photo3DPeople, synced: false),
-                Parameter(Photo3DWorld, synced: false),
-                Parameter(Menu, synced: false),
-                Parameter(CallMenu, synced: false),
-                Parameter(CallPick, synced: false, type: VRCExpressionParameters.ValueType.Float),
-                Parameter(CallGo, synced: false),
-                Parameter(CallEnd, synced: false),
-                Parameter(TextVisible),
-                Parameter(PackedBit(State, 0)),
-                Parameter(PackedBit(State, 1)),
-                Parameter(PackedBit(State, 2)),
-                Parameter(TextPointer, type: VRCExpressionParameters.ValueType.Int),
-            };
+            var parameters = new List<VRCExpressionParameters.Parameter>();
+            void Add(bool here, VRCExpressionParameters.Parameter parameter) { if (here) parameters.Add(parameter); }
+            Add(drone, Parameter(Visible, saved: true, defaultValue: 1));
+            // Local from screen version 18: its 3 bits are synced in its place (PackedLayers), set by its owner's animator.
+            Add(drone, Parameter(State, synced: false, type: VRCExpressionParameters.ValueType.Int));
+            // Local, but expression parameters all the same: OSC reads and sets those only.
+            Add(true, Parameter(Talk, synced: false));
+            Add(drone, Parameter(Touch, synced: false));
+            Add(true, Parameter(Photo3DPeople, synced: false));
+            Add(true, Parameter(Photo3DWorld, synced: false));
+            Add(drone, Parameter(Menu, synced: false));
+            Add(drone, Parameter(CallMenu, synced: false));
+            Add(drone, Parameter(CallPick, synced: false, type: VRCExpressionParameters.ValueType.Float));
+            Add(true, Parameter(CallGo, synced: false));
+            Add(true, Parameter(CallEnd, synced: false));
+            Add(drone, Parameter(TextVisible));
+            foreach (var bit in PackedParameters(State)) Add(drone, bit);
+            Add(true, Parameter(TextPointer, type: VRCExpressionParameters.ValueType.Int));
             for (int i = 0; i < textSync; i++) parameters.Add(Parameter(TextSync(i), type: VRCExpressionParameters.ValueType.Float));
-            ScreenController(controller, textSync, parameters, replace, thumbnailBytes);
-            var controls = new List<VRCExpressionsMenu.Control>
-            {
-                Control("Show N4N0", VRCExpressionsMenu.Control.ControlType.Toggle, Visible),
-                // Opens N4N0's menu directly (the other triggers go through Orbiters - N4N0: a binding, a word, a touch).
-                Control("Menu", VRCExpressionsMenu.Control.ControlType.Toggle, Menu),
-                Control("Stay here", VRCExpressionsMenu.Control.ControlType.Toggle, ScreenPinned),
-                Control("Talk", VRCExpressionsMenu.Control.ControlType.Button, Talk),
-                Control("3D picture of people", VRCExpressionsMenu.Control.ControlType.Button, Photo3DPeople),
-                Control("3D picture of the world", VRCExpressionsMenu.Control.ControlType.Button, Photo3DWorld),
-                CallSubmenu(folder),
-            };
+            if (drone) ScreenController(controller, textSync, parameters, replace, thumbnailBytes);
+            // The world anchor and the room its contacts are in: no part of the drone, which has its own there.
+            RoomController(controller);
+            WorldAnchorController(controller, parameters);
+            var controls = new List<VRCExpressionsMenu.Control>();
+            void Show(bool here, VRCExpressionsMenu.Control control) { if (here) controls.Add(control); }
+            Show(drone, Control("Show N4N0", VRCExpressionsMenu.Control.ControlType.Toggle, Visible));
+            // Opens N4N0's menu directly (the other triggers go through Orbiters - N4N0: a binding, a word, a touch).
+            Show(drone, Control("Menu", VRCExpressionsMenu.Control.ControlType.Toggle, Menu));
+            Show(drone, Control("Stay here", VRCExpressionsMenu.Control.ControlType.Toggle, ScreenPinned));
+            Show(true, Control("Talk", VRCExpressionsMenu.Control.ControlType.Button, Talk));
+            Show(true, Control("3D picture of people", VRCExpressionsMenu.Control.ControlType.Button, Photo3DPeople));
+            Show(true, Control("3D picture of the world", VRCExpressionsMenu.Control.ControlType.Button, Photo3DWorld));
+            Show(true, CallSubmenu(folder, contacts: drone));
             if (walkBoost)
             {
                 parameters.Add(Parameter(WalkBoost, synced: false, type: VRCExpressionParameters.ValueType.Float, saved: true));
@@ -171,8 +184,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 radial.subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = WalkBoost } };
                 controls.Add(radial);
             }
-            if (light) LightController(controller, folder, parameters, controls, player, manualRange);
-            CaptureController(controller, parameters, controls);
+            if (light) LightController(controller, folder, parameters, controls, player, manualRange, drone);
+            CaptureController(controller, parameters, controls, drone);
             // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
             if (player) PlayerController(controller, parameters, controls, textSync, light);
             else
@@ -185,7 +198,12 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
             FitActionMenu(folder, controls);
             InputParametersOf(parameters);
-            MirrorController(controller, parameters);
+            if (drone)
+            {
+                MirrorController(controller, parameters);
+                // Read by the Toolkit alone: this N4N0's wearer turned the drone on.
+                parameters.Add(Parameter(Drone, synced: false, defaultValue: 1));
+            }
             // The "hit by a prop" receiver's: local, no synced bit.
             parameters.Add(Parameter(PropHit, synced: false));
             Install(root, folder, controller, MenuPath, "N4N0 menu", controls, parameters.ToArray(), parameters.Select(p => p.name), MenuIcon(folder));
@@ -228,20 +246,22 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         /// <summary>
         /// N4N0 › Call (Orbiters contracts' Docs/n4n0-calls.md): the contacts on the panel, a radial choosing one, call or
-        /// answer, decline or hang up. All read by Orbiters - N4N0 over OSC.
+        /// answer, decline or hang up. All read by Orbiters - N4N0 over OSC. Without the panel (<paramref name="contacts"/> false,
+        /// no drone) contacts are chosen in Orbiters - N4N0.
         /// </summary>
-        private static VRCExpressionsMenu.Control CallSubmenu(string folder)
+        private static VRCExpressionsMenu.Control CallSubmenu(string folder, bool contacts)
         {
             var menu = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
-            var choose = Control("Choose", VRCExpressionsMenu.Control.ControlType.RadialPuppet, "");
-            choose.subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = CallPick } };
-            menu.controls = new List<VRCExpressionsMenu.Control>
+            menu.controls = new List<VRCExpressionsMenu.Control>();
+            if (contacts)
             {
-                Control("Contacts", VRCExpressionsMenu.Control.ControlType.Button, CallMenu),
-                choose,
-                Control("Call / Answer", VRCExpressionsMenu.Control.ControlType.Button, CallGo),
-                Control("Hang up", VRCExpressionsMenu.Control.ControlType.Button, CallEnd),
-            };
+                var choose = Control("Choose", VRCExpressionsMenu.Control.ControlType.RadialPuppet, "");
+                choose.subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = CallPick } };
+                menu.controls.Add(Control("Contacts", VRCExpressionsMenu.Control.ControlType.Button, CallMenu));
+                menu.controls.Add(choose);
+            }
+            menu.controls.Add(Control("Call / Answer", VRCExpressionsMenu.Control.ControlType.Button, CallGo));
+            menu.controls.Add(Control("Hang up", VRCExpressionsMenu.Control.ControlType.Button, CallEnd));
             AssetDatabase.CreateAsset(menu, AssetDatabase.GenerateUniqueAssetPath(folder + "/N4N0 call menu.asset"));
             var call = Control("Call", VRCExpressionsMenu.Control.ControlType.SubMenu, "");
             call.subMenu = menu;
@@ -262,19 +282,28 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         /// <summary>
         /// The bot, shown while <see cref="Visible"/> is on (its default): N4N0 on its tether (<see cref="StayFrame"/>: the
-        /// ball, its touch, its light, the PhysBone that carries it) and its beam towards the screen. Off hides only the bot:
+        /// ball, its touch, the PhysBone that carries it) and its beam towards the screen. Off hides only the bot: the light
+        /// (<paramref name="light"/>) goes from N4N0 to where N4N0 rests, and
         /// the menu's screen, its contacts and its place are no part of it, so the menu opens, presses and stays where it
         /// is without the bot (the screen then hangs before the eyes alone, no beam reaching it). Before screen version
         /// <see cref="ScreenWithoutBot"/> the whole of N4N0 (<see cref="Shown"/>) turned off.
         /// </summary>
-        private static void BotLayer(AnimatorController controller, AnimatorStateMachine machine)
+        private static void BotLayer(AnimatorController controller, AnimatorStateMachine machine, bool light)
         {
+            void Lamp(AnimationClip clip, bool onN4N0)
+            {
+                if (!light) return;
+                Curve(clip, LightPoint, typeof(VRCParentConstraint), "Sources.source0.Weight", onN4N0 ? 0 : 1);
+                Curve(clip, LightPoint, typeof(VRCParentConstraint), "Sources.source1.Weight", onN4N0 ? 1 : 0);
+            }
             var hidden = new AnimationClip { name = "Bot hidden" };
             Curve(hidden, StayFrame, typeof(GameObject), "m_IsActive", 0);
             Curve(hidden, ScreenObject, typeof(SkinnedMeshRenderer), "material._Beam", 0);
+            Lamp(hidden, false);
             var shown = new AnimationClip { name = "Bot shown" };
             Curve(shown, StayFrame, typeof(GameObject), "m_IsActive", 1);
             Curve(shown, ScreenObject, typeof(SkinnedMeshRenderer), "material._Beam", ScreenBeamLevel);
+            Lamp(shown, true);
             var off = HeldPropRig.State(controller, machine, "Hidden", hidden);
             var on = HeldPropRig.State(controller, machine, "Shown", shown);
             machine.defaultState = on;
@@ -554,9 +583,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// clears, and sets the cell's material property from it. The pointer is one update late (<see cref="Block"/>) and
         /// the values it reads <see cref="ValueLag"/> updates later still (<see cref="Value"/>), so neither a new pointer
         /// nor values VRChat applied a little before their pointer write the previous block's cells with the new values.
-        /// Signed values go through 1D trees between −1 and 1 (direct blend weights can't be negative).
+        /// Signed values go through 1D trees between −1 and 1 (direct blend weights can't be negative). Without the panel (no
+        /// drone) only the late values are kept, which the hand player's memory reads.
         /// </summary>
-        private static void Text(AnimatorController controller, int textSync)
+        private static void Text(AnimatorController controller, int textSync, bool panel)
         {
             var machine = Layer(controller, "Text");
             var tree = Hidden(new BlendTree { name = "Text", blendType = BlendTreeType.Direct });
@@ -570,10 +600,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     Add(Copy("Value " + i + " late " + stage, from, Clip(TextLate(i, stage), -1), Clip(TextLate(i, stage), 1)));
                     from = TextLate(i, stage);
                 }
-                Add(Copy("Value " + i, from, Clip(Value(i), -1), Clip(Value(i), 1)));
+                if (panel) Add(Copy("Value " + i, from, Clip(Value(i), -1), Clip(Value(i), 1)));
             }
             int blocks = Cells / textSync;
-            for (int c = 0; c < Cells; c++)
+            for (int c = 0; panel && c < Cells; c++)
             {
                 int block = c / textSync + 1;
                 // −127 and 127 on the panel, the ends of a glyph's float.

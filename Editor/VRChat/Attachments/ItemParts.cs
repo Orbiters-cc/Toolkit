@@ -516,8 +516,26 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
             public int AssetId => Attachment != null && Attachment.gallery != null ? Attachment.gallery.assetId : 0;
         }
 
-        /// <summary>The customizable parts of the items below <paramref name="placed"/> (an item on an avatar).</summary>
-        public static List<Placed> Of(GameObject placed)
+        /// <summary>
+        /// The customizable parts of the items below <paramref name="placed"/> (an item on an avatar), but for those that only show
+        /// on what the avatar's uploads leave out (N4N0's menu and body while its drone is off).
+        /// </summary>
+        public static List<Placed> Of(GameObject placed) => All(placed).Where(p => !LeftOut(p)).ToList();
+
+        private static bool LeftOut(Placed placed)
+        {
+            var shown = new List<Transform>();
+            foreach (var slot in placed.Part.slots ?? new List<Slot>())
+                foreach (string path in slot?.paths ?? new List<string>())
+                    if (!string.IsNullOrEmpty(path)) shown.Add(placed.Item.Find(path));
+            if (!string.IsNullOrEmpty(placed.Part.renderer) && Renderers.TryGetValue(placed.Part.renderer, out var renderer) && renderer.Anchors != null)
+                shown.AddRange(renderer.Anchors(placed.Item).Where(r => r != null).Select(r => r.transform));
+            shown.RemoveAll(t => t == null);
+            return shown.Count > 0 && shown.All(t => AvatarScope.LeftOut(t, placed.Item));
+        }
+
+        /// <summary>Every customizable part of the items below <paramref name="placed"/>, what uploads leave out included.</summary>
+        internal static List<Placed> All(GameObject placed)
         {
             var found = new List<Placed>();
             if (placed == null) return found;

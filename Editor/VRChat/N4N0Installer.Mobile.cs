@@ -144,26 +144,30 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// phone (<paramref name="mobile"/>) the mobile N4N0, turned on, and the mobile controller, the PC N4N0 and its
         /// controller gone; on PC the PC N4N0 alone, as before the mobile one. Both keep the PC N4N0's parameters and menu,
         /// in the same order; the mobile build's own parameter keeps its name. An N4N0 without the mobile one is left out
-        /// of mobile builds. Only build copies change: an N4N0 in a prefab or a prefab instance is left as it is.
+        /// of mobile builds. Neither has the drone unless its wearer turned it on (<see cref="Drone"/>). Only build copies change:
+        /// an N4N0 in a prefab or a prefab instance is left as it is.
         /// </summary>
         internal static void KeepPlatformPart(GameObject avatarRoot, bool mobile)
         {
             foreach (var n4n0 in FindAll(avatarRoot).ToList())
             {
                 if (PrefabUtility.IsPartOfAnyPrefab(n4n0)) continue;
+                bool drone = !LeaveDroneOut(n4n0);
+                if (!drone) DropDrone(n4n0);
                 var drop = n4n0.Find(mobile ? Shown : Mobile);
                 if (drop != null) Object.DestroyImmediate(drop.gameObject);
                 // Phones have neither avatar cameras nor custom shaders: no capture kit (N4N0Installer.Capture).
                 if (mobile) DropCapture(n4n0);
                 var keep = mobile ? n4n0.Find(Mobile) : null;
                 if (keep != null) keep.gameObject.SetActive(true);
-                KeepPlatformEntries(n4n0, mobile);
+                KeepPlatformEntries(n4n0, mobile, drone);
             }
         }
 
         // The Full Controller's entries for the platform: a mobile build loses the PC controller (it animates nothing there),
-        // a PC build the mobile controller and parameters.
-        private static void KeepPlatformEntries(Transform n4n0, bool mobile)
+        // a PC build the mobile controller and parameters. Without the drone a mobile build has nothing for the mobile controller
+        // to drive either: a bare one takes its place (PhoneWithoutDrone).
+        private static void KeepPlatformEntries(Transform n4n0, bool mobile, bool drone)
         {
             if (VrcFury.Component == null) return;
             foreach (var component in n4n0.GetComponents(VrcFury.Component))
@@ -177,22 +181,28 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     if (!(controllers.GetArrayElementAtIndex(i).FindPropertyRelative("controller.objRef")?.objectReferenceValue is AnimatorController controller)) continue;
                     bool pc = controller.parameters.Any(p => p.name == TextPointer), phone = controller.parameters.Any(p => p.name == MobileAnger);
                     if (mobile ? pc : phone) controllers.DeleteArrayElementAtIndex(i);
+                    else if (phone && !drone) VrcFury.Reference(controllers.GetArrayElementAtIndex(i).FindPropertyRelative("controller"), PhoneWithoutDrone());
                 }
                 bool version = false;
                 for (int i = prms.arraySize - 1; i >= 0; i--)
                 {
                     var asset = prms.GetArrayElementAtIndex(i).FindPropertyRelative("parameters.objRef")?.objectReferenceValue as VRCExpressionParameters;
                     if (asset == null || asset.parameters == null || !asset.parameters.Any(p => p.name == MobileVersionParameter)) continue;
-                    if (mobile) version = true;
+                    if (mobile && drone) version = true;
                     else prms.DeleteArrayElementAtIndex(i);
                 }
-                // N4N0's options give the Full Controller the PC parameters' names as its global ones.
+                // N4N0's options give the Full Controller the PC parameters' names as its global ones: the mobile one is
+                // among them only in builds that have it.
                 var globals = serialized.FindProperty("content.globalParams");
-                if (version && globals != null && globals.isArray &&
-                    !Enumerable.Range(0, globals.arraySize).Any(i => globals.GetArrayElementAtIndex(i).stringValue == MobileVersionParameter))
+                if (globals != null && globals.isArray)
                 {
-                    globals.arraySize++;
-                    globals.GetArrayElementAtIndex(globals.arraySize - 1).stringValue = MobileVersionParameter;
+                    for (int i = globals.arraySize - 1; i >= 0; i--)
+                        if (globals.GetArrayElementAtIndex(i).stringValue == MobileVersionParameter) globals.DeleteArrayElementAtIndex(i);
+                    if (version)
+                    {
+                        globals.arraySize++;
+                        globals.GetArrayElementAtIndex(globals.arraySize - 1).stringValue = MobileVersionParameter;
+                    }
                 }
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }

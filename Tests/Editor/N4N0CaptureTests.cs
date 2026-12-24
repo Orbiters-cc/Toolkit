@@ -50,7 +50,7 @@ public class N4N0CaptureTests
     public void N4N0CarriesTheRigAndTheKitsRenderer()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, drone: true));
         var root = prefab.transform;
         Assert.IsTrue(N4N0Installer.HasCapture(root));
         Assert.AreEqual(root, root.Find(N4N0Installer.Capture).parent, "Beside Shown: hiding N4N0 leaves capture working");
@@ -211,7 +211,7 @@ public class N4N0CaptureTests
     public void OrbitersN4N0DrivesItThroughLocalParameters()
     {
         if (VrcFury.Writer == null) Assert.Ignore("Requires the VRCFury integration.");
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, drone: true));
         CollectionAssert.AreEqual(new[]
         {
             "N4N0/Capture/Record", "N4N0/Capture/Depth", "N4N0/Capture/Follow", "N4N0/Capture/Rig", "N4N0/Capture/RigX", "N4N0/Capture/RigY", "N4N0/Capture/RigZ",
@@ -489,7 +489,7 @@ public class N4N0CaptureTests
 
     private (Transform avatar, Transform n4n0) Placed()
     {
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder));
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(N4N0Installer.CreatePrefab(folder, drone: true));
         var avatar = Humanoid();
         var n4n0 = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, avatar)).transform;
         AttachmentHooks.Prepare(n4n0.gameObject, avatar);

@@ -10,7 +10,7 @@ using UnityEditor;
 namespace Orbiters.Toolkit.Editor.Tests
 {
     /// <summary>
-    /// One N4N0 prefab per text sync count and thumbnail size for the whole test run, for tests that only read it. Making one
+    /// One N4N0 prefab per text sync count and thumbnail size, with or without the drone (with it unless said), for the whole test run, for tests that only read it. Making one
     /// costs a minute (its shaders are copies with GUIDs of their own, and Unity imports them again every time), and most
     /// tests made the very same prefab. Sharing is checked: <see cref="CheckUnchanged"/> saves the assets and compares the
     /// shared folder's files with what they were when made (and saved); a test that changed them fails, and the next one makes them anew.
@@ -18,12 +18,12 @@ namespace Orbiters.Toolkit.Editor.Tests
     internal static class SharedN4N0
     {
         private const string Prefix = "Assets/__OrbitersN4N0Shared-";
-        private static readonly Dictionary<(int sync, int bytes), (string path, Dictionary<string, string> files)> Made =
-            new Dictionary<(int, int), (string, Dictionary<string, string>)>();
+        private static readonly Dictionary<(int sync, int bytes, bool drone), (string path, Dictionary<string, string> files)> Made =
+            new Dictionary<(int, int, bool), (string, Dictionary<string, string>)>();
         private static bool swept;
 
         /// <summary>The shared prefab's path (made on first use); its folder is that of every file it was made with.</summary>
-        public static string Prefab(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes)
+        public static string Prefab(int textSync = N4N0Installer.DefaultTextSync, int thumbnailBytes = N4N0Installer.DefaultThumbnailBytes, bool drone = true)
         {
             if (!swept)
             {
@@ -32,10 +32,10 @@ namespace Orbiters.Toolkit.Editor.Tests
                     AssetDatabase.DeleteAsset(stale);
                 swept = true;
             }
-            var key = (textSync, thumbnailBytes);
+            var key = (textSync, thumbnailBytes, drone);
             if (Made.TryGetValue(key, out var made) && File.Exists(made.path)) return made.path;
             string folder = Prefix + textSync + "-" + thumbnailBytes + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            string path = N4N0Installer.CreatePrefab(folder, textSync, thumbnailBytes);
+            string path = N4N0Installer.CreatePrefab(folder, textSync, thumbnailBytes, drone);
             // What making it left unsaved is part of it: saved now, so a test's teardown save only shows the test's changes.
             AssetDatabase.SaveAssets();
             Made[key] = (path, Hashes(FolderOf(path)));

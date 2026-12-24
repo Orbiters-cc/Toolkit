@@ -441,7 +441,7 @@ public class N4N0HandPlayerTests
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(N4N0Installer.OptionsFolder + "Text slots 8 + light + no hand player/Parameters.asset");
         Assert.IsNotNull(parameters, "its own options folder");
         Assert.IsFalse(parameters.parameters.Any(p => p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal)));
-        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits - 4, parameters.CalcTotalCost(), "96 with the light");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits + N4N0Installer.LightBits - 4, parameters.CalcTotalCost(), "96 with the light");
         Assert.AreEqual(N4N0Installer.ScreenPackedLayout, (int)parameters.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter).defaultValue);
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(N4N0Installer.OptionsFolder + "Text slots 8 + light + no hand player/N4N0.controller");
         Assert.AreEqual(N4N0Installer.ScreenPackedLayout, controller.parameters.Single(p => p.name == N4N0Installer.ScreenVersionParameter).defaultInt);

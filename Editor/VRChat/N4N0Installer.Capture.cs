@@ -524,7 +524,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             (Panel, typeof(SkinnedMeshRenderer)), (GazeDot, typeof(MeshRenderer)),
         };
 
-        private static void CaptureController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls)
+        private static void CaptureController(AnimatorController controller, List<VRCExpressionParameters.Parameter> parameters, List<VRCExpressionsMenu.Control> controls, bool drone)
         {
             foreach (string name in new[] { CaptureRecord, CaptureDepth, CaptureFollow, CaptureRig }) controller.AddParameter(name, AnimatorControllerParameterType.Bool);
             foreach (string name in new[] { CaptureRigX, CaptureRigY, CaptureRigZ, CaptureRigYaw }) controller.AddParameter(name, AnimatorControllerParameterType.Float);
@@ -585,19 +585,22 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
             // Out of recordings and 3D pictures: N4N0's screen (its rays too), handle, link card, text panel and desktop dot,
             // hidden on the wearer's client while the kit records and shown again after, as they were (their objects' own
-            // layers untouched: nothing closes the menu).
-            var hide = Layer(controller, "Capture hide");
-            AnimatorState HideState(string name, bool hidden)
+            // layers untouched: nothing closes the menu). All of it the drone's.
+            if (drone)
             {
-                var clip = new AnimationClip { name = "Capture " + name.ToLowerInvariant() };
-                foreach (var (path, type) in CaptureHidden) Curve(clip, path, type, "m_Enabled", hidden ? 0 : 1);
-                return HeldPropRig.State(controller, hide, name, clip);
+                var hide = Layer(controller, "Capture hide");
+                AnimatorState HideState(string name, bool hidden)
+                {
+                    var clip = new AnimationClip { name = "Capture " + name.ToLowerInvariant() };
+                    foreach (var (path, type) in CaptureHidden) Curve(clip, path, type, "m_Enabled", hidden ? 0 : 1);
+                    return HeldPropRig.State(controller, hide, name, clip);
+                }
+                var shownForCapture = HideState("Shown", false);
+                var hiddenForCapture = HideState("Hidden", true);
+                hide.defaultState = shownForCapture;
+                Transition(shownForCapture, hiddenForCapture, (CaptureRecord, AnimatorConditionMode.If, 0));
+                Transition(hiddenForCapture, shownForCapture, (CaptureRecord, AnimatorConditionMode.IfNot, 0));
             }
-            var shownForCapture = HideState("Shown", false);
-            var hiddenForCapture = HideState("Hidden", true);
-            hide.defaultState = shownForCapture;
-            Transition(shownForCapture, hiddenForCapture, (CaptureRecord, AnimatorConditionMode.If, 0));
-            Transition(hiddenForCapture, shownForCapture, (CaptureRecord, AnimatorConditionMode.IfNot, 0));
 
             // Where it stands: from the hips (the constraint's one source) by the four values while following, at them
             // otherwise.

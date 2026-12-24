@@ -542,7 +542,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (ScreenCurrent(renderer.sharedMaterial, thumbnailBytes)) return;
             bool retro = RetroOf(n4n0);
             // A menu theme or language drawn for this screen: drawn again for the new files.
-            var drawn = ItemParts.Of(n4n0.gameObject).Where(p => p.Part.renderer == MenuRenderer && p.Current != null && p.Current.Recorded).Select(p => p.Current).ToList();
+            var drawn = ItemParts.All(n4n0.gameObject).Where(p => p.Part.renderer == MenuRenderer && p.Current != null && p.Current.Recorded).Select(p => p.Current).ToList();
             var (_, material) = ScreenAssets(ScreenFolder, thumbnailBytes, retro);
             Undo.RecordObject(renderer, "N4N0 thumbnail size");
             SetScreenMaterials(renderer, material, retro);
@@ -590,8 +590,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
             ScreenBlocks(controller, textSync, thumbnailBytes);
             ScreenLocalBlocks(controller, thumbnailBytes);
             ScreenLayer(controller, textSync, thumbnailBytes);
-            RoomController(controller);
-            WorldAnchorController(controller, parameters);
             GazeDotLayer(controller);
             PlacementController(controller, parameters, textSync);
             PointingController(controller, parameters);

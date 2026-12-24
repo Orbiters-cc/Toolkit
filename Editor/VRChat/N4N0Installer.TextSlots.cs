@@ -28,7 +28,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         public const string Menu = "N4N0/Menu";
         /// <summary>N4N0 › Call (local): the contacts on the panel, the chosen one, call or answer, decline or hang up.</summary>
         public const string CallMenu = "N4N0/Call/Menu", CallPick = "N4N0/Call/Pick", CallGo = "N4N0/Call/Go", CallEnd = "N4N0/Call/End";
-        /// <summary>The text slots a person picks between on N4N0's card: 4 costs 55 synced bits in all, 8 fills the panel twice as fast for 87.</summary>
+        /// <summary>The text slots a person picks between on N4N0's card: 4 cost 44 synced bits in all and 8 cost 76 (<see cref="DroneBits"/> more with the drone, whose panel 8 fill twice as fast).</summary>
         public static readonly IReadOnlyList<int> OfferedTextSync = new[] { 4, 8 };
         // The controller, parameters and menu of each choice of options, shared by every N4N0 switched to it (they name no
         // object of their own: their curves follow paths below N4N0).
@@ -36,22 +36,40 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // 18's synced bits; an avatar switched since gets the new layout at its next switch or install. Menu 29: the hand
         // player and its toggle under More. Menu 30: holder and video lighting. Menu 31: short-range spill.
         // Menu 32: front-only lamp and graduated video spill. Menu 33: the video light reaches the floor.
-        // Menu 34: the video light matches the manual lamp's room reach and brightness.)
-        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 34/";
+        // Menu 34: the video light matches the manual lamp's room reach and brightness. Menu 35: with or without the drone,
+        // and a light that is no part of it.)
+        internal const string OptionsFolder = "Assets/Orbiters/N4N0/Menu 35/";
 
         [InitializeOnLoadMethod]
         private static void RegisterN4N0Options() => AttachmentHooks.RegisterOptions(root => FindAll(root).SelectMany(n4n0 =>
         {
             var current = OptionsOf(n4n0);
             var target = n4n0;
+            bool drone = HasDrone(n4n0);
             return new[]
             {
                 new AttachmentOption
                 {
+                    Label = "Floating N4N0 and its menu",
+                    Tooltip = "N4N0 floats next to your shoulder, on PC and on phones, writes on a panel you and people around you can read, and opens its menu on a screen " +
+                              "in VRChat. Off, your avatar carries none of it: no object, menu entry or parameter, and " + DroneBits + " synced bits fewer. " +
+                              "The hand player, its light, 3D pictures, recordings and talking to N4N0 work the same without it.",
+                    IsToggle = true,
+                    Choices = new[] { "Off", "On" },
+                    ChoiceTooltips = new[] { "No floating N4N0 and no menu screen on your avatar: Orbiters - N4N0 shows its menu in its overlay", "N4N0 beside you, its panel, its menu screen, link cards and the screen mirror: " + DroneBits + " synced bits" },
+                    Current = drone ? 1 : 0,
+                    Choose = index => SetDrone(target, index == 1),
+                },
+                new AttachmentOption
+                {
                     Label = "Text slots",
-                    Tooltip = "How many characters of N4N0's panel are sent at once. More fill the panel sooner and cost more of the avatar's synced parameter bits.",
+                    Tooltip = drone
+                        ? "How many characters of N4N0's panel are sent at once. More fill the panel sooner and cost more of the avatar's synced parameter bits."
+                        : "How much N4N0 sends people around you at once: what your hand player shows, and its QR code with 8. More cost more of the avatar's synced parameter bits.",
                     Choices = OfferedTextSync.Select(n => n.ToString()).ToList(),
-                    ChoiceTooltips = OfferedTextSync.Select(n => $"{n} slots: {Bits(n)} synced bits, a full panel in about {SecondsPerPanel(n)} s").ToList(),
+                    ChoiceTooltips = OfferedTextSync.Select(n => drone
+                        ? $"{n} slots: {Bits(n) + DroneBits} synced bits, a full panel in about {SecondsPerPanel(n)} s"
+                        : $"{n} slots: {Bits(n)} synced bits").ToList(),
                     Current = OfferedTextSync.ToList().IndexOf(current.textSync),
                     // 4 slots can't carry 128-byte thumbnails: they go back to 72.
                     Choose = index =>
@@ -71,7 +89,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     Current = current.walkBoost ? 1 : 0,
                     Choose = index => { var now = OptionsOf(target); SetOptions(target, now.textSync, index == 1, now.replace, now.thumbnailBytes, now.light); },
                 },
-                new AttachmentOption
+                // The drone's own settings, while it is on.
+                !drone ? null : new AttachmentOption
                 {
                     Label = "Replace Orbiters overlay",
                     Tooltip = "N4N0's menu (fast walk, YouTube, calls, a 3D picture) opens on a screen in front of you in VRChat, touched with your index finger, " +
@@ -83,7 +102,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     Current = current.replace ? 1 : 0,
                     Choose = index => { var now = OptionsOf(target); SetOptions(target, now.textSync, now.walkBoost, index == 1, now.thumbnailBytes, now.light); },
                 },
-                new AttachmentOption
+                !drone ? null : new AttachmentOption
                 {
                     Label = "Thumbnail size",
                     Tooltip = "How many bytes each YouTube thumbnail on N4N0's screen takes. Both sizes show in colour, blurred at first and " +
@@ -117,24 +136,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 new AttachmentOption
                 {
                     Label = "Light",
-                    Tooltip = "N4N0 can become a light, for a dark world or a photo: on or off, eight colours and a brightness, from N4N0's menu " +
-                              "or N4N0 › Light in your menu, where Stay there leaves it as a steady light. Everyone around sees it. Costs 13 synced bits, and any light makes the avatar's PC " +
-                              "performance rank Poor (Quest leaves it out).",
+                    Tooltip = "A light beside your head, for a dark world or a photo: on or off, eight colours and a brightness, from N4N0 › Light in your menu, " +
+                              "where Stay there leaves it as a steady light. Your hand player lights what is around it in the video's colours with it. " +
+                              "Everyone around sees both. Costs " + LightBits + " synced bits, and any light makes the avatar's PC performance rank Poor (Quest leaves it out).",
                     IsToggle = true,
                     Choices = new[] { "Off", "On" },
-                    ChoiceTooltips = new[] { "No light", "N4N0 › Light in your menu, and Light in N4N0's menu" },
+                    ChoiceTooltips = new[] { "No light, and none from the hand player", "N4N0 › Light in your menu, and the hand player's glow" },
                     Current = current.light ? 1 : 0,
                     Choose = index => { var now = OptionsOf(target); SetOptions(target, now.textSync, now.walkBoost, now.replace, now.thumbnailBytes, index == 1); },
                 },
-            };
+            }.Where(option => option != null);
         }).ToList());
 
         /// <summary>
-        /// The synced bits N4N0 with <paramref name="textSync"/> text slots costs (screen version 19): Visible, State's 3
-        /// bits, the text's Visible and Pointer and its values, the screen's Placed and hands, the card's Out and hands, the
-        /// hand player's Open and hands (<see cref="HandPlayerReserved"/>).
+        /// The synced bits N4N0 with <paramref name="textSync"/> text slots costs (screen version 19): the text's Pointer and its
+        /// values, the hand player's Open and hands (<see cref="HandPlayerReserved"/>). The drone costs <see cref="DroneBits"/>
+        /// more, the light <see cref="LightBits"/>.
         /// </summary>
-        public static int Bits(int textSync) => 1 + PackedBits + 1 + 8 + 8 * textSync + 3 + 3 + 4;
+        public static int Bits(int textSync) => 8 + 8 * textSync + 4;
 
         /// <summary>The synced bits of the Light option (On, the colour's 3 bits, Level, Stay there).</summary>
         public const int LightBits = 1 + PackedBits + 8 + 1;
@@ -191,18 +210,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <paramref name="thumbnailBytes"/> (72 or 128; 128 needs 8 text slots or more), with or without the light
         /// (<paramref name="light"/>): its VRCFury Full Controller takes the controller, parameters and menu made for that
         /// choice and its global parameters follow (N4N0 made without a screen gets one), its screen the current material
-        /// for that thumbnail size (an older screen's pages go too), and the light object comes or goes. Recorded with Undo;
-        /// N4N0's own files (a gallery's among them) are left as they are.
+        /// for that thumbnail size (an older screen's pages go too), and the light object comes or goes.
+        /// <paramref name="drone"/>: with the drone (<see cref="Drone"/>) or without it, null as it is (the screen's options are kept
+        /// with it only). Recorded with Undo; N4N0's own files (a gallery's among them) are left as they are.
         /// <para>
         /// VRCFury reverts every override of its components in a prefab instance when an upload starts, so on N4N0 placed
         /// from a prefab the Full Controller is first replaced by a copy of N4N0's own (the prefab's removed, which VRCFury
         /// keeps): the options would come back off after each upload otherwise.
         /// </para>
         /// </summary>
-        public static void SetOptions(Transform n4n0, int textSync, bool walkBoost, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes, bool light = false) =>
-            ApplyOptions(n4n0, textSync, walkBoost, replace, thumbnailBytes, light, refit: false);
+        public static void SetOptions(Transform n4n0, int textSync, bool walkBoost, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes, bool light = false, bool? drone = null) =>
+            ApplyOptions(n4n0, textSync, walkBoost, replace, thumbnailBytes, light, drone ?? HasDrone(n4n0), refit: false);
 
-        private static void ApplyOptions(Transform n4n0, int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool refit)
+        private static void ApplyOptions(Transform n4n0, int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool refit)
         {
             if (!TextSyncCounts.Contains(textSync)) throw new ArgumentOutOfRangeException(nameof(textSync), "N4N0 has 4, 8 or 16 text sync values.");
             if (!OfferedThumbnailBytes.Contains(thumbnailBytes)) throw new ArgumentOutOfRangeException(nameof(thumbnailBytes), "N4N0's thumbnails are 72 or 128 bytes.");
@@ -211,19 +231,23 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // The controllers made here drive the screen of version 7 (its pointers, place and handle): an older N4N0 comes
             // whole from My Avatar's gallery instead.
             if (!HasScreen(n4n0) || ScreenRenderer(n4n0) == null || !HasPointing(n4n0) || !HasPlacement(n4n0) || !HasCard(n4n0)) throw new InvalidOperationException(OlderScreen);
-            if (!refit && OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && ScreenDraws(n4n0, thumbnailBytes) && HasLight(n4n0) == light)
+            // Without the drone there is no screen for these.
+            if (!drone) (replace, thumbnailBytes) = (false, DefaultThumbnailBytes);
+            if (!refit && OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && HasDrone(n4n0) == drone && HasParameter(found, Visible) == drone &&
+                DroneObjectsSet(n4n0, drone) && (!drone || ScreenDraws(n4n0, thumbnailBytes)) && LightSet(n4n0, light, drone))
                 return;
             if (found.menuIndex < 0) throw new InvalidOperationException("This N4N0's menu was changed: add it again.");
             // Before anything of this N4N0 changes: files still to be made need the project's scripts to compile. (A light it
             // has not yet gets its range when it is added: its files count as still to be made.)
             var lamp = n4n0.Find(LightObject);
-            if (light && lamp == null || !Ready(Made(SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, HasPlayer(n4n0),
+            if (light && lamp == null || !Ready(Made(SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, drone, HasPlayer(n4n0),
                     light ? lamp.GetComponent<UnityEngine.Light>().range : LightRange))))
                 ScriptErrors.Check();
-            SetScreenThumbnails(n4n0, thumbnailBytes);
-            SetLightObject(n4n0, light);
+            if (drone) SetScreenThumbnails(n4n0, thumbnailBytes);
+            SetDroneObjects(n4n0, drone);
+            SetLightObject(n4n0, light, drone);
             float range = light ? n4n0.Find(LightObject).GetComponent<UnityEngine.Light>().range : LightRange;
-            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, HasPlayer(n4n0), range);
+            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, drone, HasPlayer(n4n0), range);
             component = VrcFury.OwnComponent(component);
             var serialized = new SerializedObject(component);
             VrcFury.Reference(serialized.FindProperty("content.controllers").GetArrayElementAtIndex(found.controllerIndex).FindPropertyRelative("controller"), controller);
@@ -311,11 +335,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             tree.children = children;
         }
 
-        private static string SharedFolder(int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool player, float range)
+        private static string SharedFolder(int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool player, float range)
         {
             string folder = OptionsFolder + "Text slots " + textSync + (walkBoost ? " + walk boost" : "") + (replace ? " + screen in VR" : "") +
                             (thumbnailBytes != DefaultThumbnailBytes ? " + " + thumbnailBytes + " B thumbnails" : "") + (light ? " + light" : "") +
-                            (player ? "" : " + no hand player");
+                            (drone ? "" : " + no drone") + (player ? "" : " + no hand player");
             // The fitted lamp range is part of the manual clips when a player shares the light.
             if (light && player && range != LightRange)
                 folder += " " + range.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " m";
@@ -331,9 +355,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         // The controller, parameters and menu for a choice of options, made once in their shared folder.
         private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
-            int thumbnailBytes, bool light, bool player, float range)
+            int thumbnailBytes, bool light, bool drone, bool player, float range)
         {
-            string folder = SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, player, range);
+            string folder = SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, drone, player, range);
             var made = Made(folder);
             if (Ready(made)) return made;
             if (VrcFury.Writer == null) throw new InvalidOperationException("Install VRCFury in Creator Companion to change N4N0's options.");
@@ -341,7 +365,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
             System.IO.Directory.CreateDirectory(folder); AssetDatabase.ImportAsset(folder);
             var root = new GameObject("N4N0 options");
-            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player, range); }
+            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player, range, drone); }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
             ForgetUndo(folder);

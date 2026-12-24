@@ -882,10 +882,10 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         /// </summary>
         public static Task Carry(GameObject from, GameObject to)
         {
-            var before = Of(from).Where(p => p.Current != null && p.Current.Recorded).ToList();
+            var before = All(from).Where(p => p.Current != null && p.Current.Recorded).ToList();
             if (before.Count == 0) return Task.CompletedTask;
             var tasks = new List<Task>();
-            foreach (var group in Of(to).GroupBy(p => p.Item))
+            foreach (var group in All(to).GroupBy(p => p.Item))
             {
                 var choices = new List<(Part, PartVariant)>();
                 foreach (var now in group)

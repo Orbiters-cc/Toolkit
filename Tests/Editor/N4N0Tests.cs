@@ -111,7 +111,7 @@ public class N4N0Tests
             "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), the hand player's (N4N0HandPlayerTests), " +
             "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the \"hit by a prop\" receiver's");
         Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3 + 4, parameters.CalcTotalCost(), "Synced bits (screen version 19): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3, the hand player's 4");
-        Assert.AreEqual(N4N0Installer.Bits(8), parameters.CalcTotalCost(), "what N4N0's card says");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits, parameters.CalcTotalCost(), "what N4N0's card says");
 
         // Global in the Full Controller, so VRCFury keeps the names OSC looks for; its own parameters are renamed as usual.
         var full = VrcFury.Features(prefab).Single(f => f.kind == "FullController").feature;
@@ -187,7 +187,7 @@ public class N4N0Tests
         Made(sync);
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         Assert.AreEqual(1 + 3 + 1 + 8 + 8 * sync + 3 + 3 + 4, parameters.CalcTotalCost(), "with the hand player's 4");
-        Assert.AreEqual(N4N0Installer.Bits(sync), parameters.CalcTotalCost());
+        Assert.AreEqual(N4N0Installer.Bits(sync) + N4N0Installer.DroneBits, parameters.CalcTotalCost());
         Assert.AreEqual(sync, parameters.parameters.Count(p => p.name.StartsWith(N4N0Installer.TextSyncPrefix, StringComparison.Ordinal)));
         var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(madeIn + "/N4N0.controller");
         var blocks = controller.layers.Single(l => l.name == "Text block").stateMachine.states.Count(s => s.state.name.StartsWith("Block "));
@@ -1552,8 +1552,8 @@ public class N4N0Tests
             (N4N0Installer.LightLevel, VRCExpressionParameters.ValueType.Float, true, true, N4N0Installer.LightLevelDefault),
             (N4N0Installer.LightStay, VRCExpressionParameters.ValueType.Bool, true, false, 0f),
         }, own);
-        Assert.AreEqual(N4N0Installer.Bits(8) + 1 + 3 + 8 + 1, parameters.CalcTotalCost(), "13 synced bits more");
-        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits, parameters.CalcTotalCost());
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits + 1 + 3 + 8 + 1, parameters.CalcTotalCost(), "13 synced bits more");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits + N4N0Installer.LightBits, parameters.CalcTotalCost());
         Assert.IsTrue(VrcFury.IsGlobalParameter(VrcFury.Features(placed).Single(f => f.kind == "FullController").feature, N4N0Installer.LightColor));
         var n4n0Menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(shared + "/Menu.asset").controls.Single().subMenu;
         var lightMenu = n4n0Menu.controls.Single(c => c.name == "More").subMenu.controls.Single(c => c.name == "Light").subMenu;
@@ -1948,7 +1948,7 @@ public class N4N0Tests
         var phone = Merged(Built(avatar, mobile: true));
         List<(string, VRCExpressionParameters.ValueType)> Synced(List<VRCExpressionParameters.Parameter> list) =>
             list.Where(p => p.networkSynced).Select(p => (p.name, p.valueType)).ToList();
-        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.LightBits, pc.Where(p => p.networkSynced).Sum(p => p.valueType == VRCExpressionParameters.ValueType.Bool ? 1 : 8), "N4N0 with 8 text slots and its light");
+        Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits + N4N0Installer.LightBits, pc.Where(p => p.networkSynced).Sum(p => p.valueType == VRCExpressionParameters.ValueType.Bool ? 1 : 8), "N4N0 with 8 text slots and its light");
         CollectionAssert.AreEqual(Synced(pc), Synced(phone));
         // The PC N4N0's parameters come first and whole; the mobile build adds its version, local.
         CollectionAssert.AreEqual(pc.Select(p => p.name), phone.Take(pc.Count).Select(p => p.name));
