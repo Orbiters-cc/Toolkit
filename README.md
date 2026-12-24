@@ -1,6 +1,6 @@
 # Orbiters Toolkit
 
-## 0.5.33 — unreleased
+## 0.5.33 — 2026-12-24
 
 - The Toolkit an open Unity has loaded is said to Orbiters - N4N0 (`UserSettings/Orbiters/toolkit.json`: version, process, start): a version installed while Unity is open is not used until its scripts load.
 
