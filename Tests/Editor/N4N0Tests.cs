@@ -103,13 +103,13 @@ public class N4N0Tests
         var parameters = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(madeIn + "/Parameters.asset");
         // The screen's parameters follow (TheScreensTouchPointsAndParametersAreLocal).
         CollectionAssert.AreEqual(expected, parameters.parameters.Take(expected.Count).Select(p => (p.name, p.valueType, p.networkSynced, p.saved, p.defaultValue)).ToList());
-        Assert.IsTrue(parameters.parameters.Skip(expected.Count).All(p => p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Card/", StringComparison.Ordinal) ||
+        Assert.IsTrue(parameters.parameters.Skip(expected.Count).All(p => p.name == N4N0Installer.Drone || p.name.StartsWith("N4N0/Screen/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Card/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Capture/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Picture/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Touchpad/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/Stick/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Mirror/", StringComparison.Ordinal) || p.name.StartsWith("N4N0/World/", StringComparison.Ordinal) ||
                                                                       p.name.StartsWith("N4N0/Player/", StringComparison.Ordinal) || p.name == N4N0Installer.PropHit),
             "then the screen's, the link card's, the capture kit's (N4N0CaptureTests), the full pictures' (N4N0PictureTests), the controller input's, the screen mirror's (N4N0MirrorTests), the hand player's (N4N0HandPlayerTests), " +
-            "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the \"hit by a prop\" receiver's");
+            "the world anchor's (ItHasAWorldAnchorOfTwoPointsReadByEightLocalReceiversInARoomOfItsOwn) and the \"hit by a prop\" receiver's; and the drone's own mark (N4N0DroneTests)");
         Assert.AreEqual(1 + 3 + 1 + 8 + 8 * 8 + 3 + 3 + 4, parameters.CalcTotalCost(), "Synced bits (screen version 19): 1 + State's 3 + 1 + 8 + 8·N, the screen's 3, the card's 3, the hand player's 4");
         Assert.AreEqual(N4N0Installer.Bits(8) + N4N0Installer.DroneBits, parameters.CalcTotalCost(), "what N4N0's card says");
 
