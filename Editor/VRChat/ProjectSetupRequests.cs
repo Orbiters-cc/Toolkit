@@ -113,7 +113,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
             catch (Exception ex)
             {
-                Finish(path, statePath, id, "failed", ex is SetupException ? ex.Message : "Unity could not apply the request: " + ex.Message, state?.installed);
+                Finish(path, statePath, id, "failed", ex is SetupException ? ex.Message : "Unity could not apply the request: " + ex.Message, state?.installed, (ex as SetupException)?.Reason);
                 if (!(ex is SetupException)) Debug.LogException(ex);
             }
         }
@@ -143,11 +143,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             var items = ((JArray)request["items"] ?? new JArray()).Cast<JObject>().ToList();
             // The items' asset ids are that server's: a development id installed from production is another item.
-            string server = (string)request["server"];
-            if (!string.IsNullOrEmpty(server) && !SameServer(server, OrbitersEnvironment.ApiUrl()))
+            if (ForOtherServer(request))
                 throw new SetupException(OrbitersEnvironment.IsDevelopment
                     ? "Orbiters - N4N0 uses the production server but Unity's Orbiters tools use the development one: switch them to production (Orbiters settings) and ask again."
-                    : "Orbiters - N4N0 uses the development server but Unity's Orbiters tools use production: switch them to development (Orbiters settings) and ask again.");
+                    : "Orbiters - N4N0 uses the development server but Unity's Orbiters tools use production: switch them to development (Orbiters settings) and ask again.", OtherServer);
             string avatarId = (string)request["avatar"]?["id"];
             if (string.IsNullOrEmpty(avatarId)) throw new SetupException("The request names no avatar.");
             var avatar = FindAvatar(avatarId, (string)request["avatar"]?["scene"]);
@@ -203,6 +202,27 @@ namespace Orbiters.Toolkit.Editor.VRChat
             return null;
         }
 
+        /// <summary>The result's <c>reason</c> when the request's server is not the one Unity's Orbiters tools use.</summary>
+        internal const string OtherServer = "other-server";
+
+        /// <summary>Whether the request is for another Orbiters server than the one Unity's tools use now.</summary>
+        internal static bool ForOtherServer(JObject request)
+        {
+            string server = (string)request?["server"];
+            return !string.IsNullOrEmpty(server) && !SameServer(server, OrbitersEnvironment.ApiUrl());
+        }
+
+        /// <summary>
+        /// The environment Unity's tools must switch to for this request (true: development); null when they already use its
+        /// server, or when it names a server they have no switch for.
+        /// </summary>
+        internal static bool? SwitchFor(JObject request)
+        {
+            if (!ForOtherServer(request)) return null;
+            bool other = !OrbitersEnvironment.IsDevelopment;
+            return SameServer((string)request["server"], OrbitersEnvironment.ApiUrl("", other)) ? other : (bool?)null;
+        }
+
         private static bool SameServer(string a, string b) => string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
         private static GameObject InOpenScenes(string blueprintId)
@@ -243,7 +263,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static void Save(string statePath, State state) => SafePaths.ReplaceFile(statePath, JsonConvert.SerializeObject(state));
 
-        private static void Finish(string path, string statePath, string id, string status, string message, List<JObject> installed)
+        private static void Finish(string path, string statePath, string id, string status, string message, List<JObject> installed, string reason = null)
         {
             var result = new JObject
             {
@@ -251,6 +271,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 ["finishedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["installed"] = new JArray(installed ?? new List<JObject>()),
             };
+            if (reason != null) result["reason"] = reason;
+            if (reason == OtherServer) result["unityServer"] = OrbitersEnvironment.ApiUrl();
             SafePaths.ReplaceFile(Path.Combine(Folder, id + ".result.json"), result.ToString(Formatting.Indented));
             File.Delete(path);
             if (File.Exists(statePath)) File.Delete(statePath);
@@ -258,7 +280,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private sealed class SetupException : Exception
         {
-            public SetupException(string message) : base(message) { }
+            /// <summary>What the desktop acts on, where it can (<see cref="OtherServer"/>).</summary>
+            public string Reason { get; }
+            public SetupException(string message, string reason = null) : base(message) { Reason = reason; }
         }
     }
 }

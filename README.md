@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.32 — 2026-12-24
+
+- **Adding N4N0 from Orbiters - N4N0 switches Unity's tools to the right server.** When Unity's Orbiters tools use the other server (development or production), the question in Unity says so and its button is **Switch and add**; before, the request was refused after the press. A request that still meets another server is answered with `reason: "other-server"` and `unityServer` (`ProjectSetupRequests.SwitchFor`).
+
 ## 0.5.31 — 2026-12-23
 
 - **A project with script errors is told so before N4N0 or a held prop is set up.** Unity gives no VRChat behaviours on new animator states while a project's scripts do not compile, so adding or updating N4N0 stopped halfway with an exception that said nothing. It now says to fix the errors in the Console first, before anything on the avatar or in the project changes (`ScriptErrorsException`).

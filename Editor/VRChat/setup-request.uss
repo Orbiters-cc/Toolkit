@@ -21,6 +21,10 @@
 .orbiters-setup__detail { margin: 2px 0 0 0; padding: 0; font-size: 11px; color: #8f8f8f; white-space: normal; }
 .orbiters-setup__line { margin: 10px 2px 0 2px; padding: 0; font-size: 11px; color: #a6a6a6; white-space: normal; }
 
+.orbiters-setup__switch { margin-top: 12px; padding: 9px 12px; border-radius: 12px; background-color: rgba(255, 176, 32, 0.10); }
+.orbiters-setup__switch-title { margin: 0; padding: 0; font-size: 12px; -unity-font-style: bold; color: #ffcf7a; white-space: normal; }
+.orbiters-setup__switch .orbiters-setup__detail { color: #c9c1b1; }
+
 .orbiters-setup__actions { flex-direction: row; align-items: center; padding-top: 14px; }
 .orbiters-setup__chip { margin: 0; padding: 2px 8px; border-radius: 9px; font-size: 10px; color: #ffcf7a; background-color: rgba(255, 176, 32, 0.14); }
 .orbiters-setup .mcb-button { height: 34px; min-height: 34px; margin: 0; padding: 0 16px; border-radius: 10px; font-size: 12px; transition-property: background-color, scale; transition-duration: 0.12s; }

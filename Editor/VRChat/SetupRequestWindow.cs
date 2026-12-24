@@ -17,12 +17,15 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// (<see cref="RetireAfterReload"/>): on 2026-12-02 a question opened just before the reload a package change caused, came
     /// back as an invalid window nobody could see, and kept every later ask away (an Update &amp; upload of Orbiters - N4N0 waited
     /// for good).
+    /// When Unity's tools use another Orbiters server than the request, the window says so and its button switches them
+    /// first: an open Unity never sees the switch another program makes (its preferences are read once).
     /// </summary>
     internal sealed class SetupRequestWindow : EditorWindow
     {
         private const string ThemePath = "Packages/orbiters.toolkit/Runtime/EditorServices/theme.uss";
         private const string StylePath = "Packages/orbiters.toolkit/Editor/VRChat/setup-request.uss";
         private static readonly Vector2 Size = new Vector2(440f, 318f);
+        private const float SwitchHeight = 58f;
 
         /// <summary>The request a window is created for (a window's capture, made without one, shows it too).</summary>
         internal static string Current;
@@ -40,9 +43,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             window.requestPath = path;
             window.id = requestId;
             window.titleContent = new GUIContent("Orbiters - N4N0");
-            window.minSize = window.maxSize = Size;
+            var size = Size + new Vector2(0f, ProjectSetupRequests.SwitchFor(Read(path)) != null ? SwitchHeight : 0f);
+            window.minSize = window.maxSize = size;
             var main = EditorGUIUtility.GetMainWindowPosition();
-            window.position = new Rect(main.center - Size * 0.5f, Size);
+            window.position = new Rect(main.center - size * 0.5f, size);
             window.ShowUtility();
             // In front, where the person looks: it is what Orbiters - N4N0 waits for.
             window.Focus();
@@ -74,9 +78,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         public void CreateGUI()
         {
             if (string.IsNullOrEmpty(requestPath)) requestPath = Current;
-            JObject request = null;
-            try { if (!string.IsNullOrEmpty(requestPath)) request = JObject.Parse(File.ReadAllText(requestPath)); }
-            catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException) { }
+            JObject request = Read(requestPath);
             if (string.IsNullOrEmpty(id)) id = (string)request?["id"] ?? Path.GetFileNameWithoutExtension(requestPath ?? "");
 
             var root = rootVisualElement;
@@ -113,6 +115,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var line = new Label("Then " + after + "."); line.AddToClassList("orbiters-setup__line"); root.Add(line);
             }
 
+            // Unity's tools on the other server: said before the press, and the press switches them.
+            bool? switchTo = ProjectSetupRequests.SwitchFor(request);
+            if (switchTo != null)
+            {
+                var notice = new VisualElement { name = "setup-switch" }; notice.AddToClassList("orbiters-setup__switch"); root.Add(notice);
+                var head = new Label(switchTo.Value ? "Unity's Orbiters tools use production" : "Unity's Orbiters tools use the development server");
+                head.AddToClassList("orbiters-setup__switch-title"); notice.Add(head);
+                var body = new Label($"Orbiters - N4N0 uses {(switchTo.Value ? "the development server" : "production")}. Adding this switches them to it in all your Unity projects; you may have to sign in again.");
+                body.AddToClassList("orbiters-setup__detail"); notice.Add(body);
+            }
+
             var push = new VisualElement(); push.style.flexGrow = 1; root.Add(push);
             var actions = new VisualElement(); actions.AddToClassList("orbiters-setup__actions"); root.Add(actions);
             string server = (string)request["server"];
@@ -123,12 +136,19 @@ namespace Orbiters.Toolkit.Editor.VRChat
             var spacer = new VisualElement(); spacer.style.flexGrow = 1; actions.Add(spacer);
             var later = Button("Not now", "Nothing changes; Orbiters - N4N0 hears that you said not now.", () => Answer(false));
             later.AddToClassList("orbiters-setup__later"); actions.Add(later);
-            var add = Button("Add " + what, "Install it on the avatar with My Avatar, with Undo.", () => Answer(true));
+            var add = Button(switchTo != null ? "Switch and add" : "Add " + what, "Install it on the avatar with My Avatar, with Undo.", () => Add(switchTo));
+            add.name = "setup-add";
             add.AddToClassList("mcb-button--primary"); add.AddToClassList("orbiters-setup__add"); actions.Add(add);
 
             // Rises in once laid out.
             root.AddToClassList("orbiters-setup--entering");
             root.schedule.Execute(() => root.RemoveFromClassList("orbiters-setup--entering")).StartingIn(30);
+        }
+
+        private static JObject Read(string path)
+        {
+            try { return string.IsNullOrEmpty(path) ? null : JObject.Parse(File.ReadAllText(path)); }
+            catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException) { return null; }
         }
 
         private static void Row(VisualElement parent, IconGlyph glyph, string name, string chip, string detail)
@@ -157,6 +177,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
             button.RegisterCallback<PointerUpEvent>(_ => button.RemoveFromClassList("pressed"), TrickleDown.TrickleDown);
             button.RegisterCallback<PointerLeaveEvent>(_ => button.RemoveFromClassList("pressed"));
             return button;
+        }
+
+        /// <summary>Sets the server Unity's tools use (true: development); tests set nothing.</summary>
+        internal static Action<bool> SwitchServer = development => OrbitersEnvironment.IsDevelopment = development;
+
+        /// <summary>The primary button: switches Unity's tools to the request's server when they use the other, then adds.</summary>
+        internal void Add(bool? switchTo)
+        {
+            if (!answered && switchTo != null) SwitchServer(switchTo.Value);
+            Answer(true);
         }
 
         private void Answer(bool add)
