@@ -1,8 +1,9 @@
 # Orbiters Toolkit
 
-## 0.5.34 — unreleased
+## 0.5.34 — 2026-12-24
 
-- **N4N0's drone is an option, off unless you turn it on** (`N4N0Installer.SetDrone`, `HasDrone`; N4N0's card in My Avatar, **Floating N4N0 and its menu**): the N4N0 that floats next to the shoulder, on PC and on phones, its speech panel, its menu on a screen in VRChat, the link card and the screen mirror. Off, an upload has no object, contact, menu entry, parameter or animator layer of them, and 11 synced bits fewer (76 with 8 text values, 44 with 4). An avatar set up before the option uploads without the drone too, and an update of its N4N0 leaves it off; the switch brings it back. The local parameter `N4N0/Drone` is there only with the drone. Options folder `Menu 35`.
+- **The floating N4N0 and its menu are off unless you turn them on.** An avatar uploaded again without the option no longer has them, an avatar set up with an earlier version included. To have them: My Avatar, N4N0's card, **Floating N4N0 and its menu**, then upload the avatar again.
+- What the option holds: the N4N0 that floats next to the shoulder, on PC and on phones, its speech panel, its menu on a screen in VRChat, the link card and the screen mirror. Off, an upload has no object, contact, menu entry, parameter or animator layer of them, and 11 synced bits fewer (76 with 8 text slots, 44 with 4). The hand player and its light, 3D pictures, recordings, Talk and calls need none of it. An update of N4N0 keeps the option as it was chosen. For tools: `N4N0Installer.SetDrone`, `HasDrone`; the local parameter `N4N0/Drone` is there only with the option on.
 - Fixed: the hand player lit the room only while the drone was shown. The lamp and its glow hung under the floating N4N0, which Show N4N0 turns off. The light has a place of its own now (`Shown/Light`), beside the head where N4N0 floats, and **Stay there** holds the light itself.
 - N4N0 is recognised on an avatar without its drone: recordings, their marks, recordings without the wearer and the hand player taking Hand screen's place no longer look for the floating N4N0's touch contact.
 
