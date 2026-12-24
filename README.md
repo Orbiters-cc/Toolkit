@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.35 — 2026-12-25
+
+- Diagnostics: a tool can take the names only it recognises out of its own messages before they are kept or sent (`IssueReporterOptions.Clean`), for Mixer, whose messages name objects, branches and scenes. The shared masking still follows.
+
 ## 0.5.34 — 2026-12-24
 
 - **The floating N4N0 and its menu are off unless you turn them on.** An avatar uploaded again without the option no longer has them, an avatar set up with an earlier version included. To have them: My Avatar, N4N0's card, **Floating N4N0 and its menu**, then upload the avatar again.

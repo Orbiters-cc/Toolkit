@@ -148,6 +148,30 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.True(reporter.Accept("boom", ToolStack, LogType.Warning, now), "A tool's rule that throws hides nothing.");
         }
 
+        // Names only the tool recognises are gone from the report and from the trail; its notes are still told apart by the words it wrote.
+        [Test]
+        public void AToolCleansItsMessagesBeforeTheyAreKept()
+        {
+            string key = "OrbitersIssueReportingTests_" + Guid.NewGuid().ToString("N");
+            keys.Add(key);
+            var reporter = new OrbitersIssueReporter(new IssueReporterOptions
+            {
+                ToolName = "Test Tool", SettingsKey = key, Namespaces = new[] { "Orbiters.TestTool." },
+                IsOutcome = (message, type) => message.StartsWith("Mira measured", StringComparison.Ordinal),
+                Clean = message => message.Contains("boom") ? throw new InvalidOperationException() : message.Replace("Mira", "[name]")
+            }) { IsQuiet = _ => false, TestsSeen = _ => { } };
+            reporter.Refresh();
+            var now = DateTime.UtcNow;
+            Assert.False(reporter.Accept("Mira measured 12 mm", ToolStack, LogType.Warning, now));
+            Assert.True(reporter.Accept("Mira failed", ToolStack, LogType.Warning, now));
+            Assert.True(reporter.Queue.TryTake(now.AddMinutes(5), out var report));
+            Assert.AreEqual("[name] failed", report.Message);
+            Assert.False(report.Trail.Exists(entry => entry.Text.Contains("Mira")));
+            Assert.True(reporter.Accept("Mira boom", ToolStack, LogType.Warning, now));
+            Assert.True(reporter.Queue.TryTake(now.AddMinutes(10), out report));
+            StringAssert.DoesNotContain("Mira", report.Message, "A rule that throws never lets the text through.");
+        }
+
         // A computer set to send from Info while that was offered (every success of the tool was a report) sends from Warning.
         [Test]
         public void InfoIsNeverSentOnItsOwn()

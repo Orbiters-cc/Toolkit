@@ -44,6 +44,13 @@ namespace Orbiters.Toolkit.Editor
         public Func<string, LogType, bool> IsOutcome;
 
         /// <summary>
+        /// Takes the names only this tool can recognise (an object's, a branch's, where its messages put them) out of each of
+        /// its messages, before it is kept or sent; the shared masking still follows. Called from any thread; a message it
+        /// throws on is kept without its text. Not used when null.
+        /// </summary>
+        public Func<string, string> Clean;
+
+        /// <summary>
         /// For a tool whose own logger hands its logs to <see cref="OrbitersIssueReporter.Submit"/> (and those below the
         /// level sent to <see cref="OrbitersIssueReporter.Note"/>) instead of the Console being read: called on the main
         /// thread with true when sharing starts and false when it stops, to connect and disconnect that logger.
@@ -321,7 +328,7 @@ namespace Orbiters.Toolkit.Editor
             }
 
             string message = ShownPrefix + text + (exception != null ? " (" + exception.GetType().FullName + ")" : string.Empty);
-            if (level < minSeverity || Queue.WouldFold(SeverityNames[level - 1], message, now))
+            if (level < minSeverity || Queue.WouldFold(SeverityNames[level - 1], Cleaned(message), now))
             {
                 Note(message, type, now);
                 return;
@@ -376,6 +383,13 @@ namespace Orbiters.Toolkit.Editor
         public bool IsOwnLog(string message, string stack, LogType type) =>
             !IssueStackTrace.HasTestFrame(stack) && !TrailOnly(message, stack, type) && !Outcome(message, type) &&
             Owns(IssueStackTrace.Culprit(stack, type == LogType.Exception));
+
+        private string Cleaned(string message)
+        {
+            if (options.Clean == null || string.IsNullOrEmpty(message)) return message;
+            try { return options.Clean(message); }
+            catch (Exception) { return ToolName + ": a message whose names could not be removed"; }
+        }
 
         private bool Outcome(string message, LogType type)
         {
@@ -471,7 +485,8 @@ namespace Orbiters.Toolkit.Editor
                 return false;
             }
 
-            long entry = Trail.Add(now, SeverityNames[level - 1], message);
+            string kept = Cleaned(message);
+            long entry = Trail.Add(now, SeverityNames[level - 1], kept);
             if (level < minSeverity || Outcome(message, type))
             {
                 return false;
@@ -479,7 +494,7 @@ namespace Orbiters.Toolkit.Editor
 
             return Queue.Enqueue(new IssueReport
             {
-                Message = Keep(message, IssueReportQueue.MessageKeep),
+                Message = Keep(kept, IssueReportQueue.MessageKeep),
                 Stack = Keep(stack, IssueReportQueue.StackKeep),
                 Type = type,
                 Severity = SeverityNames[level - 1],
@@ -491,7 +506,7 @@ namespace Orbiters.Toolkit.Editor
         {
             if (sharing && !string.IsNullOrEmpty(message) && !IsQuiet(now))
             {
-                Trail.Add(now, SeverityNames[LevelOf(type) - 1], message);
+                Trail.Add(now, SeverityNames[LevelOf(type) - 1], Cleaned(message));
             }
         }
 
@@ -509,6 +524,7 @@ namespace Orbiters.Toolkit.Editor
                 return false;
             }
 
+            text = Cleaned(text);
             long entry = Trail.Add(now, SeverityNames[0], text);
             return Queue.Enqueue(new IssueReport
             {
