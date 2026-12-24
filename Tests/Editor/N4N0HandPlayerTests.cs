@@ -363,6 +363,63 @@ public class N4N0HandPlayerTests
         Assert.IsTrue(screenPlace.states.Any(s => s.state.name == "Both hands"));
     }
 
+    // The card of my video says the light it stands in on eight patches of its free strips (Docs/n4n0.md): three greys that are
+    // always the same, and the light, which changes with the world and touches nothing else of the card, so that an Orbiters -
+    // N4N0 from before them finds it as ever. The card that says there is no world video has none.
+    [Test]
+    public void TheCardSaysTheLightItStandsInAndNothingElseOfItChanges()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) Assert.Ignore("No graphics.");
+        var shader = AssetDatabase.LoadAssetAtPath<Shader>(System.IO.Path.GetDirectoryName(Made()).Replace('\\', '/') + "/N4N0 hand player.shader");
+        Assert.IsNotNull(shader); Assert.IsFalse(ShaderUtil.ShaderHasError(shader));
+        const int Wide = 960, Tall = 540;
+        var material = new Material(shader); var screen = GameObject.CreatePrimitive(PrimitiveType.Quad); var eye = new GameObject("Eye").AddComponent<Camera>();
+        SceneManager.MoveGameObjectToScene(screen, scene); SceneManager.MoveGameObjectToScene(eye.gameObject, scene);
+        var target = new RenderTexture(Wide, Tall, 24, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear); var read = new Texture2D(Wide, Tall, TextureFormat.RGBAFloat, false, true);
+        try
+        {
+            screen.transform.localScale = new Vector3(16 / 9f, 1, 1);
+            var face = screen.GetComponent<Renderer>(); face.sharedMaterial = material; face.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.CustomProvided;
+            eye.scene = scene; eye.enabled = false; eye.orthographic = true; eye.orthographicSize = .5f; eye.allowHDR = true; eye.targetTexture = target; eye.clearFlags = CameraClearFlags.SolidColor;
+            eye.transform.position = Vector3.back * 2; eye.nearClipPlane = .1f; eye.farClipPlane = 5;
+            Color[] Card(Color light, bool mine)
+            {
+                material.SetFloat("_Video", 1); material.SetFloat("_Local", 1); material.SetFloat("_P0", mine ? 1 : 0); material.SetFloat("_P2", 4);
+                var probe = new UnityEngine.Rendering.SphericalHarmonicsL2(); probe.AddAmbientLight(light);
+                var block = new MaterialPropertyBlock(); block.CopySHCoefficientArraysFrom(new[] { probe }); face.SetPropertyBlock(block);
+                eye.Render(); RenderTexture.active = target; read.ReadPixels(new Rect(0, 0, Wide, Tall), 0, 0); RenderTexture.active = null;
+                return read.GetPixels();
+            }
+            // u across, v down, as the contract gives them.
+            Color At(Color[] card, float u, float v) => card[(int)((1 - v) * Tall) * Wide + (int)(u * Wide)];
+            var dim = Card(new Color(.02f, .02f, .02f), true); var warm = Card(new Color(1.2f, .5f, .1f), true);
+            foreach (var card in new[] { dim, warm })
+                foreach (var (part, grey) in new[] { (.17f, .35f), (.5f, .15f), (.81f, .045f) })
+                    Assert.AreEqual(grey, At(card, .11f + .195f * (2 + part), .07f).g, .002f, "the grey " + grey);
+            float Coded(float light) => .03f + .55f * Mathf.Sqrt(light / (1 + light));
+            var falls = At(warm, .11f + .195f * 1.5f, .07f); var linear = new Color(1.2f, .5f, .1f);
+            for (int c = 0; c < 3; c++) Assert.AreEqual(Coded(linear[c]), falls[c], .03f, "the light falling on the screen, channel " + c);
+            int changed = 0;
+            for (int y = 0; y < Tall; y++) for (int x = 0; x < Wide; x++)
+            {
+                float u = (x + .5f) / Wide, v = (y + .5f) / Tall, edge = Mathf.Min(v, 1 - v);
+                var difference = warm[y * Wide + x] - dim[y * Wide + x];
+                if (Mathf.Abs(difference.r) + Mathf.Abs(difference.g) + Mathf.Abs(difference.b) < .002f) continue;
+                // The rim takes the light's colour, as before.
+                bool strip = edge > .033f && edge < .107f && u > .108f && u < .892f, rim = Mathf.Min(edge, Mathf.Min(u, 1 - u) * 16 / 9f) < .016f;
+                Assert.IsTrue(strip || rim, "only the patches change with the light: u " + u + ", v " + v);
+                if (strip) changed++;
+            }
+            Assert.Greater(changed, 500, "the light shows");
+            var none = Card(new Color(1.2f, .5f, .1f), false);
+            Assert.AreEqual(.745f, At(none, .11f + .195f * 2.81f, .07f).g, .002f, "no patches where there is no video to light");
+        }
+        finally
+        {
+            eye.targetTexture = null; Object.DestroyImmediate(material); Object.DestroyImmediate(screen); Object.DestroyImmediate(eye.gameObject); Object.DestroyImmediate(target); Object.DestroyImmediate(read);
+        }
+    }
+
     // Batch 1216: world video with no picture from the world. Its owner's client shows the card whose tag says so (0x165, id 0,
     // the CRC turned over: never a broadcast's), which the app reads; every other client the idle screen (`_Local` from IsLocal).
     [Test]

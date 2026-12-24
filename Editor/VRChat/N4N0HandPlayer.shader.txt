@@ -9,6 +9,8 @@
 // World video with no picture from the world (no player, or one that does not share it): its owner (_Local, from IsLocal)
 // sees the card with the "no world video" tag (0x165, id 0, the CRC's bits turned over: never a broadcast's), so Orbiters -
 // N4N0 finds the screen and says why there instead; everyone else sees the quiet idle screen.
+// My video's card also says the light it stands in, on eight flat patches in the free strips above and below the tag and the
+// QR (Docs/n4n0.md, The world's light on the card): Orbiters - N4N0 gives the video it draws there the same light.
 Shader "Orbiters/N4N0 Hand Player"
 {
     Properties
@@ -43,6 +45,7 @@ Shader "Orbiters/N4N0 Hand Player"
             #pragma target 4.5
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
+            #include "UnityLightingCommon.cginc"
 
             float _Aspect, _Video, _Arrived, _Local;
             fixed4 _Accent;
@@ -54,8 +57,8 @@ Shader "Orbiters/N4N0 Hand Player"
             sampler2D _Udon_VideoTex;
             float4 _Udon_VideoTex_TexelSize;
 
-            struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 world : TEXCOORD1; float3 normal : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
 
             v2f vert(appdata v)
             {
@@ -64,6 +67,8 @@ Shader "Orbiters/N4N0 Hand Player"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
+                o.world = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.normal = UnityObjectToWorldNormal(v.normal);
                 return o;
             }
 
@@ -183,6 +188,43 @@ Shader "Orbiters/N4N0 Hand Player"
                 return colour;
             }
 
+            // Light of any strength on a patch, linear: darker than the card's light field, lighter than its dark.
+            float3 Coded(float3 light) { light = max(0, light); return .03 + .55 * sqrt(light / (1 + light)); }
+
+            // The world's reflection on satin glass (roughness 0.35).
+            float3 Reflected(float3 direction)
+            {
+                float4 cube = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, direction, .35 * (1.7 - .7 * .35) * 6);
+                return DecodeHDR(cube, unity_SpecCube0_HDR);
+            }
+
+            // The light the card stands in, over `card` where a patch lies: four across, .195 apart from u .11, from v .035 to
+            // .105 and the same from the bottom. Top: reflection, light falling on the screen, three greys, reflection. Bottom:
+            // reflection, where the strongest light comes from, its colour, reflection. Clear of the marks, tag and QR.
+            fixed3 Lit(v2f i, fixed3 card)
+            {
+                // Across the card, from how it lies on the picture (the mesh needs no tangents). The test below reads it, so that it is
+                // taken before any pixel leaves: a derivative past that is broken along the patches' edges.
+                float3 across = ddx(i.world) * ddy(i.uv.y) - ddy(i.world) * ddx(i.uv.y);
+                across *= ddx(i.uv.x) * ddy(i.uv.y) - ddy(i.uv.x) * ddx(i.uv.y) < 0 ? -1 : 1;
+                bool low = i.uv.y < .5;
+                float v = low ? i.uv.y : 1 - i.uv.y, u = (i.uv.x - .11) / .195;
+                if (v < .035 || v > .105 || u < 0 || u >= 4 || abs(frac(u) - .5) > .475 || !(dot(across, across) > 0)) return card;
+                int tile = (int)u + (low ? 4 : 0);
+                if (tile == 2) return frac(u) < .34 ? .35 : frac(u) < .66 ? .15 : .045;
+                float3 normal = normalize(i.normal);
+                if (tile == 0 || tile == 3 || tile == 4 || tile == 7)
+                    return Coded(Reflected(reflect(normalize(i.world - _WorldSpaceCameraPos), normal)));
+                static const float3 luma = float3(.213, .715, .072);
+                float3 sun = _LightColor0.rgb, toSun = _WorldSpaceLightPos0.xyz;
+                if (tile == 1) return Coded(max(0, ShadeSH9(float4(normal, 1))) + sun * saturate(dot(normal, toSun)));
+                if (tile == 6) return Coded(sun);
+                float3 strongest = unity_SHAr.xyz * luma.r + unity_SHAg.xyz * luma.g + unity_SHAb.xyz * luma.b + toSun * dot(sun, luma) * 4;
+                strongest = normalize(strongest + float3(0, 1e-4, 0));
+                across = normalize(across - normal * dot(across, normal));
+                return .05 + .6 * (.5 + .5 * float3(dot(strongest, across), dot(strongest, cross(across, normal)), dot(strongest, normal)));
+            }
+
             // The world's video, the whole picture inside the screen (black around it), or the idle screen (its owner: the
             // card that says there is none).
             fixed3 WorldVideo(float2 uv)
@@ -198,9 +240,10 @@ Shader "Orbiters/N4N0 Hand Player"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 if (_Video < .5) return fixed4(Idle(i.uv) * Surround(), 1);
                 // Flags: 1 my video (the card), 2 and 4 the size, 8 the QR is sent.
-                if (Byte(0) & 1) return fixed4(Card(i.uv, false), 1);
+                if (Byte(0) & 1) return fixed4(Lit(i, Card(i.uv, false)), 1);
                 return fixed4(WorldVideo(i.uv), 1);
             }
             ENDCG
