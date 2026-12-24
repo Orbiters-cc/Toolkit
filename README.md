@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.33 — unreleased
+
+- The Toolkit an open Unity has loaded is said to Orbiters - N4N0 (`UserSettings/Orbiters/toolkit.json`: version, process, start): a version installed while Unity is open is not used until its scripts load.
+
 ## 0.5.32 — 2026-12-24
 
 - **Adding N4N0 from Orbiters - N4N0 switches Unity's tools to the right server.** When Unity's Orbiters tools use the other server (development or production), the question in Unity says so and its button is **Switch and add**; before, the request was refused after the press. A request that still meets another server is answered with `reason: "other-server"` and `unityServer` (`ProjectSetupRequests.SwitchFor`).

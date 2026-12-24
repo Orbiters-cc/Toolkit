@@ -57,9 +57,38 @@ namespace Orbiters.Toolkit.Editor.VRChat
         static ProjectSetupRequests()
         {
             if (Application.isBatchMode) return;
+            // After the load: package information is not there in a static constructor.
+            EditorApplication.delayCall += () => SayLoaded(Path.GetDirectoryName(Folder));
             // Not while the editor compiles, imports, builds or plays.
             OrbitersEditorHost.Every("Project setup requests", Interval, Tick, HostWhen.Idle);
         }
+
+        /// <summary>
+        /// Says which Toolkit this editor has loaded (<c>toolkit.json</c>): a version installed while Unity is open is not the one
+        /// that answers a request until its scripts are loaded. Beside the requests' folder, not in it: an older Toolkit takes any
+        /// JSON in there for a request.
+        /// </summary>
+        internal static void SayLoaded(string folder)
+        {
+            try
+            {
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(ProjectSetupRequests).Assembly);
+                if (package == null) return;
+                using (var process = System.Diagnostics.Process.GetCurrentProcess())
+                {
+                    Directory.CreateDirectory(folder);
+                    SafePaths.ReplaceFile(Path.Combine(folder, LoadedFile), new JObject
+                    {
+                        ["schema"] = Schema, ["version"] = package.version, ["pid"] = process.Id,
+                        ["startedUtc"] = process.StartTime.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                    }.ToString(Formatting.Indented));
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal const string LoadedFile = "toolkit.json";
 
         private sealed class State
         {

@@ -85,6 +85,20 @@ namespace Orbiters.Toolkit.Editor.Tests
             finally { UnityEngine.Object.DestroyImmediate(window); }
         }
 
+        [Test]
+        public void TheLoadedVersionIsSaidForTheDesktop()
+        {
+            string folder = path + ".folder";
+            try
+            {
+                ProjectSetupRequests.SayLoaded(folder);
+                var said = JObject.Parse(File.ReadAllText(Path.Combine(folder, ProjectSetupRequests.LoadedFile)));
+                Assert.AreEqual(UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(ProjectSetupRequests).Assembly).version, (string)said["version"]);
+                Assert.AreEqual(System.Diagnostics.Process.GetCurrentProcess().Id, (int)said["pid"]);
+            }
+            finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        }
+
         private SetupRequestWindow Window(JObject request)
         {
             File.WriteAllText(path, request.ToString());
