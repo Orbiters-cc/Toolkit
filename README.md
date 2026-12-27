@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.37 — 2026-12-27
+
+- For tools: `ShownContent.WhenShown` builds an Inspector's content the first time it is on screen. Unity builds every
+  Inspector tab at each selection, those hidden behind another tab included.
+- What a bone's name says (its side, its plain form) is read once and remembered: every tool that looks an avatar's bones over
+  answers sooner.
+
 ## 0.5.36 — 2026-12-27
 
 - When a disk cleaner removes Unity's empty working folders while a project is open, they are put back. Without them, installing or updating an accessory stopped at "Opening file failed: VirtualArtifacts/Primary/…".

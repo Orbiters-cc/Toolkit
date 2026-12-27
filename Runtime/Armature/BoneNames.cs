@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -58,9 +59,10 @@ namespace Orbiters.Toolkit.Armature
         };
 
         /// <summary>Drops a "namespace:" prefix, lowercases and drops ' ', '_', '.' and '-': "mixamorig:Left_Arm" = "leftarm".</summary>
-        public static string Normalize(string name)
+        public static string Normalize(string name) => string.IsNullOrEmpty(name) ? string.Empty : Read(name).Normalized;
+
+        private static string ReadNormalized(string name)
         {
-            if (string.IsNullOrEmpty(name)) return string.Empty;
             int start = NameStart(name);
             var builder = new StringBuilder(name.Length - start);
             for (int i = start; i < name.Length; i++)
@@ -72,9 +74,22 @@ namespace Orbiters.Toolkit.Armature
         }
 
         /// <summary>The side a name carries as a word of its own: "Left arm", "upper_arm.L", "J_Bip_R_Hand", "EarRT_L".</summary>
-        public static BodySide Side(string name)
+        public static BodySide Side(string name) => string.IsNullOrEmpty(name) ? BodySide.None : Read(name).Side;
+
+        // What a name says is read once: avatars and their clothing share the same few hundred bone names, and every tool
+        // asks for them again after each change. Read from worker threads too.
+        private static readonly ConcurrentDictionary<string, (string Normalized, BodySide Side)> Known = new ConcurrentDictionary<string, (string, BodySide)>(StringComparer.Ordinal);
+        private const int KeptNames = 20000;
+
+        private static (string Normalized, BodySide Side) Read(string name)
         {
-            if (string.IsNullOrEmpty(name)) return BodySide.None;
+            if (Known.TryGetValue(name, out var known)) return known;
+            if (Known.Count >= KeptNames) Known.Clear();
+            return Known[name] = (ReadNormalized(name), ReadSide(name));
+        }
+
+        private static BodySide ReadSide(string name)
+        {
             bool left = false, right = false;
             foreach (var token in Tokenize(name, NameStart(name)))
             {
