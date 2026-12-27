@@ -53,6 +53,7 @@ namespace Orbiters.Toolkit.Editor
             AssetDatabase.importPackageCancelled += Cancelled;
             try
             {
+                ImportFolders.Ensure();
                 AssetDatabase.ImportPackage(path, false);
                 await done.Task;
             }

@@ -1,5 +1,9 @@
 # Orbiters Toolkit
 
+## 0.5.36 — 2026-12-27
+
+- When a disk cleaner removes Unity's empty working folders while a project is open, they are put back. Without them, installing or updating an accessory stopped at "Opening file failed: VirtualArtifacts/Primary/…".
+
 ## 0.5.35 — 2026-12-25
 
 - Diagnostics: a tool can take the names only it recognises out of its own messages before they are kept or sent (`IssueReporterOptions.Clean`), for Mixer, whose messages name objects, branches and scenes. The shared masking still follows.
