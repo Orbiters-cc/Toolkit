@@ -19,6 +19,8 @@ namespace Orbiters.Toolkit.Editor
         static ImportFolders()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            // At once too: the VRChat SDK imports its audio plugins again in the first update after a reload or an opening.
+            Ensure();
             EditorApplication.update += () =>
             {
                 if (EditorApplication.timeSinceStartup < next) return;

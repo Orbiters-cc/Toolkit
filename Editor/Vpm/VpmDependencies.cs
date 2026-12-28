@@ -58,6 +58,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
         // tools may change the project's manifest outside Unity).
         private static Func<string, string, (IVRCPackage Installed, IVRCPackage Matching)> project;
         private static DateTime projectAt;
+        private static int generation;
         private static bool watching;
 
         public string PackageName { get; }
@@ -229,6 +230,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
         {
             foreach (var instance in instances.Values) { instance.statusCache.Clear(); instance.manifest = null; }
             project = null;
+            generation++;
             StatusChanged?.Invoke();
         }
 
@@ -323,15 +325,55 @@ namespace Orbiters.Toolkit.Editor.Vpm
 
         private static Func<string, string, (IVRCPackage Installed, IVRCPackage Matching)> Project()
         {
-            if (project != null && DateTime.UtcNow - projectAt < StatusCacheDuration) return project;
-            var provider = new UnityProject(ProjectPath).VPMProvider;
-            provider.Refresh();
+            if (ProjectKnown) return project;
+            var read = ReadProject(ProjectPath);
             projectAt = DateTime.UtcNow;
-            return project = (id, range) =>
+            return project = read;
+        }
+
+        private static bool ProjectKnown => project != null && DateTime.UtcNow - projectAt < StatusCacheDuration;
+
+        // Files and JSON only: read on a worker too.
+        private static Func<string, string, (IVRCPackage Installed, IVRCPackage Matching)> ReadProject(string path)
+        {
+            var provider = new UnityProject(path).VPMProvider;
+            provider.Refresh();
+            return (id, range) =>
             {
                 IVRCPackage installed = provider.GetPackage(id);
                 return (installed, string.IsNullOrWhiteSpace(range) ? installed : provider.GetPackageWithRange(id, range));
             };
+        }
+
+        private static System.Threading.Tasks.Task reading;
+
+        /// <summary>
+        /// Reads the project's VPM packages on a worker (a tenth of a second and more): the statuses asked for once it is done
+        /// answer at once. Done already when they were read less than a minute ago.
+        /// </summary>
+        public static System.Threading.Tasks.Task PrepareAsync()
+        {
+            if (ProjectKnown) return System.Threading.Tasks.Task.CompletedTask;
+            return reading ??= Read();
+
+            async System.Threading.Tasks.Task Read()
+            {
+                try
+                {
+                    // Packages that changed while it was read are read again.
+                    while (true)
+                    {
+                        int asked = generation;
+                        string path = ProjectPath;
+                        var read = await System.Threading.Tasks.Task.Run(() => ReadProject(path));
+                        if (asked != generation) continue;
+                        project = read;
+                        projectAt = DateTime.UtcNow;
+                        return;
+                    }
+                }
+                finally { reading = null; }
+            }
         }
 
         private static IVRCPackage AvailablePackage(string packageId, string versionRange) =>

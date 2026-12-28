@@ -70,13 +70,31 @@ namespace Orbiters.Toolkit.Editor.VRChat.Optimization
             var uses = root.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct()
                 .SelectMany(m => m.GetTexturePropertyNameIDs().Select(m.GetTexture).OfType<Texture2D>().Distinct()).ToList();
             var same = new Dictionary<Texture, Texture>();
-            foreach (var group in uses.Distinct().Select(t => (Texture: t, Identity: Identity(t))).Where(p => p.Identity != null).GroupBy(p => p.Identity))
+            // The same bytes have the same length: only files as long as another are read whole.
+            var alike = uses.Distinct().GroupBy(FileLength).Where(g => g.Key >= 0 && g.Skip(1).Any()).SelectMany(g => g);
+            foreach (var group in alike.Select(t => (Texture: t, Identity: Identity(t))).Where(p => p.Identity != null).GroupBy(p => p.Identity))
             {
                 // The one most materials show already: the fewest copies.
                 var kept = group.OrderByDescending(p => uses.Count(u => u == p.Texture)).ThenBy(p => AssetDatabase.GetAssetPath(p.Texture), StringComparer.Ordinal).First().Texture;
                 foreach (var (texture, _) in group) if (texture != kept) same[texture] = kept;
             }
             return same;
+        }
+
+        // -1 for a texture that is no file.
+        private static long FileLength(Texture2D texture)
+        {
+            string path = AssetDatabase.GetAssetPath(texture);
+            if (string.IsNullOrEmpty(path)) return -1;
+            try
+            {
+                var file = new FileInfo(OpenablePath(Path.GetFullPath(path)));
+                return file.Exists ? file.Length : -1;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                return -1;
+            }
         }
 
         // The file's bytes and how it imports for the platform the editor builds for; null for a texture that is no file.

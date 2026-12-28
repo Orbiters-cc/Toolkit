@@ -232,10 +232,14 @@ namespace Orbiters.Toolkit.Editor
                 foreach (var part in parts)
                 {
                     part.Mesh.GetVertices(Vertices);
-                    foreach (var vertex in Vertices)
+                    // Straight to the camera's space, across and up only: a body has a hundred thousand vertices.
+                    var m = camera.transform.worldToLocalMatrix * part.Matrix;
+                    foreach (var v in Vertices)
                     {
-                        var point = camera.transform.InverseTransformPoint(part.Matrix.MultiplyPoint3x4(vertex));
-                        half = Mathf.Max(half, Mathf.Abs(point.x), Mathf.Abs(point.y));
+                        float x = Math.Abs(m.m00 * v.x + m.m01 * v.y + m.m02 * v.z + m.m03);
+                        float y = Math.Abs(m.m10 * v.x + m.m11 * v.y + m.m12 * v.z + m.m13);
+                        if (x > half) half = x;
+                        if (y > half) half = y;
                     }
                 }
                 Vertices.Clear();

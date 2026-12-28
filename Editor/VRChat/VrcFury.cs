@@ -124,7 +124,23 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// called directly, without their error dialog, run inside one.
         /// </summary>
         public static IDisposable BuildContext() =>
-            (IDisposable)Activator.CreateInstance(Find("VF.Utils.VRCFuryBuildContext") ?? throw new InvalidOperationException("This VRCFury version has no build context."));
+            (IDisposable)Activator.CreateInstance(Find(ContextType) ?? throw new InvalidOperationException(TooOld ?? "VRCFury is not installed."));
+
+        private const string ContextType = "VF.Utils.VRCFuryBuildContext";
+
+        /// <summary>The oldest VRCFury whose build steps Orbiters' tools run themselves (My Avatar's package asks for it too).</summary>
+        public const string OldestBuilt = "1.1434.0";
+
+        /// <summary>Why Orbiters' tools can't run the installed VRCFury's build steps (it has no <see cref="BuildContext"/>), for the person; null when they can, or without VRCFury.</summary>
+        public static string TooOld
+        {
+            get
+            {
+                if (!Installed || Find("VF.Builder.VRCFuryBuilder") == null || Find(ContextType) != null) return null;
+                string version = UnityEditor.PackageManager.PackageInfo.FindForAssembly(Component.Assembly)?.version;
+                return "VRCFury" + (string.IsNullOrEmpty(version) ? "" : " " + version) + " is too old for this: update it to " + OldestBuilt + " or newer";
+            }
+        }
 
         /// <summary>
         /// VRCFury's own build of <paramref name="avatar"/> (its upload entry point, VRCFuryBuilder.RunMain), as one of its

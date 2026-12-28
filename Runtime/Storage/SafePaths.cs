@@ -159,14 +159,38 @@ namespace Orbiters.Toolkit.Storage
             try
             {
                 write(temp);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                PutInPlace(temp, path);
             }
             finally
             {
                 try { if (File.Exists(temp)) File.Delete(temp); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        // Waits before the next try, in milliseconds: 0.6 s in all.
+        private static readonly int[] Retries = { 10, 20, 40, 80, 150, 300 };
+
+        /// <summary>
+        /// Puts the finished file <paramref name="temp"/> in place of <paramref name="path"/> in one step. Another program
+        /// reading the old file (an antivirus, an indexer, a backup) refuses it for a moment: it is tried again for about half
+        /// a second, then throws what the last try threw (IOException, UnauthorizedAccessException).
+        /// </summary>
+        public static void PutInPlace(string temp, string path)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(path)) File.Replace(temp, path, null);
+                    else File.Move(temp, path);
+                    return;
+                }
+                catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException) && attempt < Retries.Length && File.Exists(temp))
+                {
+                    System.Threading.Thread.Sleep(Retries[attempt]);
+                }
             }
         }
 

@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor
@@ -12,7 +14,7 @@ namespace Orbiters.Toolkit.Editor
     public static class MaterialSides
     {
         public const float OpenThreshold = .15f;
-        private static readonly Dictionary<(int mesh, int submesh, int vertices, int indices), float> ratios = new Dictionary<(int, int, int, int), float>();
+        private static readonly ConcurrentDictionary<(int mesh, int revision, int submesh, int vertices, int indices), float> ratios = new ConcurrentDictionary<(int, int, int, int, int), float>();
 
         public static bool IsStandard(Material material) =>
             material && material.shader && (material.shader.name == "Standard" || material.shader.name == "Standard (Specular setup)");
@@ -42,24 +44,49 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>The share of a mesh part's edges used by a single triangle, with vertices welded by position (UV seams stay closed).</summary>
         public static float OpenRatio(Mesh mesh, int submesh)
         {
-            if (!mesh || submesh < 0 || submesh >= mesh.subMeshCount || !mesh.isReadable) return 0f;
-            var key = (mesh.GetInstanceID(), submesh, mesh.vertexCount, (int)mesh.GetIndexCount(submesh));
-            if (ratios.TryGetValue(key, out float known)) return known;
-            var vertices = mesh.vertices;
-            var triangles = mesh.GetTriangles(submesh);
-            var weld = new int[vertices.Length];
-            var positions = new Dictionary<Vector3Int, int>(vertices.Length);
-            for (int i = 0; i < vertices.Length; i++)
+            if (!Measurable(mesh, submesh)) return 0f;
+            var key = Key(mesh, submesh);
+            return ratios.TryGetValue(key, out float known) ? known : ratios[key] = Ratio(mesh.vertices, mesh.GetTriangles(submesh));
+        }
+
+        private static bool Measurable(Mesh mesh, int submesh) => mesh && submesh >= 0 && submesh < mesh.subMeshCount && mesh.isReadable;
+        // The revision: a mesh edited while a worker measures it is another one, never given the earlier one's answer.
+        private static (int, int, int, int, int) Key(Mesh mesh, int submesh) => (mesh.GetInstanceID(), UnityEditor.EditorUtility.GetDirtyCount(mesh), submesh, mesh.vertexCount, (int)mesh.GetIndexCount(submesh));
+
+        /// <summary>
+        /// Measures mesh parts on a worker, for <see cref="OpenRatio"/> to answer at once afterwards (an avatar's take some
+        /// hundred milliseconds the first time). Done already when all of them are known.
+        /// </summary>
+        public static Task Measure(IEnumerable<(Mesh mesh, int submesh)> parts)
+        {
+            var read = new List<((int, int, int, int, int) key, Vector3[] vertices, int[] triangles)>();
+            var vertices = new Dictionary<Mesh, Vector3[]>();
+            foreach (var (mesh, submesh) in parts)
             {
-                var cell = Vector3Int.RoundToInt(vertices[i] * 10000f);
-                if (!positions.TryGetValue(cell, out int id)) { id = positions.Count; positions.Add(cell, id); }
-                weld[i] = id;
+                if (!Measurable(mesh, submesh) || ratios.ContainsKey(Key(mesh, submesh))) continue;
+                if (!vertices.TryGetValue(mesh, out var points)) vertices[mesh] = points = mesh.vertices;
+                read.Add((Key(mesh, submesh), points, mesh.GetTriangles(submesh)));
             }
-            var edges = new Dictionary<long, int>(triangles.Length);
+            return read.Count == 0 ? Task.CompletedTask : Task.Run(() => Parallel.ForEach(read, part => ratios[part.key] = Ratio(part.vertices, part.triangles)));
+        }
+
+        private static float Ratio(Vector3[] vertices, int[] triangles)
+        {
+            // Welded as the triangles name them: a small part of a large mesh reads its own vertices only. 0: not welded yet.
+            var weld = new int[vertices.Length];
+            var positions = new Dictionary<Vector3Int, int>(triangles.Length / 3, new CellHash());
+            int Weld(int i)
+            {
+                if (weld[i] != 0) return weld[i];
+                var cell = Vector3Int.RoundToInt(vertices[i] * 10000f);
+                if (!positions.TryGetValue(cell, out int id)) { id = positions.Count + 1; positions.Add(cell, id); }
+                return weld[i] = id;
+            }
+            var edges = new Dictionary<long, int>(triangles.Length / 2, new EdgeHash());
             for (int t = 0; t + 2 < triangles.Length; t += 3)
                 for (int e = 0; e < 3; e++)
                 {
-                    int a = weld[triangles[t + e]], b = weld[triangles[t + (e + 1) % 3]];
+                    int a = Weld(triangles[t + e]), b = Weld(triangles[t + (e + 1) % 3]);
                     if (a == b) continue;
                     long edge = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
                     edges.TryGetValue(edge, out int count);
@@ -67,9 +94,30 @@ namespace Orbiters.Toolkit.Editor
                 }
             int open = 0;
             foreach (int count in edges.Values) if (count == 1) open++;
-            float ratio = edges.Count > 0 ? (float)open / edges.Count : 0f;
-            ratios[key] = ratio;
-            return ratio;
+            return edges.Count > 0 ? (float)open / edges.Count : 0f;
+        }
+
+        // .NET's own hashes fold these keys onto few values (neighbouring cells, two neighbouring vertices of an edge): lookups
+        // became walks of long chains, ten seconds for a tail of 17,000 fur cards.
+        private sealed class CellHash : IEqualityComparer<Vector3Int>
+        {
+            public bool Equals(Vector3Int a, Vector3Int b) => a.x == b.x && a.y == b.y && a.z == b.z;
+            public int GetHashCode(Vector3Int cell)
+            {
+                unchecked
+                {
+                    uint hash = (uint)cell.x * 0x9E3779B1u;
+                    hash = (hash ^ (hash >> 15) ^ (uint)cell.y) * 0x85EBCA77u;
+                    hash = (hash ^ (hash >> 13) ^ (uint)cell.z) * 0xC2B2AE3Du;
+                    return (int)(hash ^ (hash >> 16));
+                }
+            }
+        }
+
+        private sealed class EdgeHash : IEqualityComparer<long>
+        {
+            public bool Equals(long a, long b) => a == b;
+            public int GetHashCode(long edge) => unchecked((int)(((ulong)edge * 0x9E3779B97F4A7C15UL) >> 32));
         }
 
         public static bool IsOpen(Mesh mesh, int submesh) => OpenRatio(mesh, submesh) >= OpenThreshold;

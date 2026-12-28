@@ -287,8 +287,91 @@ namespace Orbiters.Toolkit.Editor
                 if (usedBy.TryGetValue(guid, out var users)) users.Remove(path);
         }
 
-        // Each asset's direct dependencies, read again only when the asset or what it uses changed.
-        private static readonly Dictionary<string, (UnityEngine.Hash128 Hash, string[] Dependencies)> Direct = new Dictionary<string, (UnityEngine.Hash128, string[])>(StringComparer.OrdinalIgnoreCase);
+        // Each asset's direct dependencies, read again only when the asset or what it uses changed, which is looked at only
+        // once Unity's own count of import changes moved.
+        private static readonly Dictionary<string, (uint Version, UnityEngine.Hash128 Hash, string[] Dependencies)> Direct = new Dictionary<string, (uint, UnityEngine.Hash128, string[])>(StringComparer.OrdinalIgnoreCase);
+
+        private static string[] DirectOf(string asset)
+        {
+            uint version = AssetDatabase.GlobalArtifactDependencyVersion;
+            bool known = Direct.TryGetValue(asset, out var kept);
+            if (known && kept.Version == version) return kept.Dependencies;
+            var hash = AssetDatabase.GetAssetDependencyHash(asset);
+            var dependencies = known && kept.Hash == hash ? kept.Dependencies : AssetDatabase.GetDependencies(asset, false);
+            Direct[asset] = (version, hash, dependencies);
+            return dependencies;
+        }
+
+        // The assets under Assets/ the filters find, looked up again once something was imported.
+        private static readonly Dictionary<string, (uint Version, List<string> Assets)> Listed = new Dictionary<string, (uint, List<string>)>(StringComparer.Ordinal);
+
+        private static List<string> Find(string[] filters)
+        {
+            string asked = string.Join("\n", filters);
+            uint version = AssetDatabase.GlobalArtifactDependencyVersion;
+            if (Listed.TryGetValue(asked, out var listed) && listed.Version == version) return listed.Assets;
+            var assets = filters.SelectMany(f => AssetDatabase.FindAssets(f, new[] { "Assets" })).Distinct().Select(AssetDatabase.GUIDToAssetPath)
+                .Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Listed[asked] = (version, assets);
+            return assets;
+        }
+
+        /// <summary>
+        /// Everything <paramref name="paths"/> use, directly or not, and themselves: AssetDatabase.GetDependencies' recursive
+        /// answer, read once until something is imported (Unity reads it all from the disk at each call).
+        /// </summary>
+        public static HashSet<string> Used(IEnumerable<string> paths)
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var _ in Using(paths, used)) { }
+            return used;
+        }
+
+        // Fills used, one asset a step.
+        private static IEnumerable<string> Using(IEnumerable<string> paths, HashSet<string> used)
+        {
+            var next = new Stack<string>(paths.Where(p => !string.IsNullOrEmpty(p)));
+            while (next.Count > 0)
+            {
+                string path = next.Pop();
+                if (!used.Add(path)) continue;
+                foreach (string dependency in DirectOf(path)) if (!used.Contains(dependency)) next.Push(dependency);
+                yield return path;
+            }
+        }
+
+        // What is being read ahead, and what was last read whole.
+        private static IEnumerator<string> ahead;
+        private static string aheadOf;
+        private static uint aheadVersion;
+        private static (uint Version, string Of) readWhole;
+
+        /// <summary>
+        /// Reads ahead what <see cref="Used"/> for <paramref name="paths"/> and <see cref="DirectUsers"/> for <paramref
+        /// name="filters"/> read, at most <paramref name="milliseconds"/> a call: true once nothing is left (the first time
+        /// after a script reload, an avatar's animations take a second).
+        /// </summary>
+        public static bool ReadAhead(double milliseconds, IReadOnlyCollection<string> paths, params string[] filters)
+        {
+            string of = string.Join("\n", filters) + "\n\n" + string.Join("\n", paths);
+            if (readWhole == (AssetDatabase.GlobalArtifactDependencyVersion, of)) return true;
+            if (ahead == null || aheadOf != of)
+            {
+                aheadOf = of;
+                // The state the walk starts from: an import before its end has it done again.
+                aheadVersion = AssetDatabase.GlobalArtifactDependencyVersion;
+                ahead = Using(paths, new HashSet<string>(StringComparer.Ordinal)).Concat(Find(filters).Select(asset => { DirectOf(asset); return asset; })).GetEnumerator();
+            }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalMilliseconds < milliseconds)
+            {
+                if (ahead.MoveNext()) continue;
+                ahead = null;
+                readWhole = (aheadVersion, of);
+                return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// The assets under Assets/ that <paramref name="filters"/> find (AssetDatabase.FindAssets filters, e.g. "t:Prefab",
@@ -300,16 +383,9 @@ namespace Orbiters.Toolkit.Editor
             var wanted = new HashSet<string>(paths.Where(p => !string.IsNullOrEmpty(p)), StringComparer.OrdinalIgnoreCase);
             var users = wanted.ToDictionary(p => p, _ => new List<string>(), StringComparer.OrdinalIgnoreCase);
             if (wanted.Count == 0) return users;
-            var assets = filters.SelectMany(f => AssetDatabase.FindAssets(f, new[] { "Assets" })).Distinct().Select(AssetDatabase.GUIDToAssetPath)
-                .Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase);
-            foreach (string asset in assets)
-            {
-                var hash = AssetDatabase.GetAssetDependencyHash(asset);
-                if (!Direct.TryGetValue(asset, out var known) || known.Hash != hash)
-                    Direct[asset] = known = (hash, AssetDatabase.GetDependencies(asset, false));
-                foreach (string dependency in known.Dependencies)
+            foreach (string asset in Find(filters))
+                foreach (string dependency in DirectOf(asset))
                     if (wanted.Contains(dependency) && !string.Equals(dependency, asset, StringComparison.OrdinalIgnoreCase)) users[dependency].Add(asset);
-            }
             return users;
         }
     }

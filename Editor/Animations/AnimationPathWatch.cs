@@ -156,6 +156,7 @@ namespace Orbiters.Toolkit.Editor.Animations
                 return;
             }
             var ids = everywhere ? Snapshots.Keys.ToList() : Dirty.ToList();
+            if (!Read(ids)) return;
             everywhere = false;
             Dirty.Clear();
             bool changed = false;
@@ -168,6 +169,23 @@ namespace Orbiters.Toolkit.Editor.Animations
             }
             if (rescan) { rescan = false; Scan(); }
             if (changed) Changed?.Invoke();
+        }
+
+        // Something moved: what the plan reads of the project's files is read first, a little each frame.
+        private static Func<double, bool> reading;
+        private const double ReadMilliseconds = 8;
+
+        private static bool Read(List<int> ids)
+        {
+            if (reading == null)
+            {
+                var moved = ids.Select(id => EditorUtility.InstanceIDToObject(id) as GameObject)
+                    .FirstOrDefault(avatar => avatar != null && Snapshots.TryGetValue(avatar.GetInstanceID(), out var before) && before.Moves().Count > 0);
+                if (moved != null) reading = AnimationPaths.ReadAhead(moved);
+            }
+            if (reading != null && !reading(ReadMilliseconds)) return false;
+            reading = null;
+            return true;
         }
 
         // Snapshots of the open scenes' avatars, kept for those already followed.

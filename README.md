@@ -1,5 +1,18 @@
 # Orbiters Toolkit
 
+## 0.5.39 — 2026-12-28
+
+- **Renaming or moving an animated bone no longer freezes Unity for half a second.** What other avatars share is read ahead, a few
+  milliseconds per frame.
+- **Checking a mesh for surfaces seen from behind takes milliseconds.** A mesh made of many cards (a fur tail) took ten seconds and
+  more the first time; it is measured in the background now.
+- Pictures of models and hierarchies are made twice as fast, and searching an avatar for textures used twice reads far fewer files.
+- A project without its Library/TempArtifacts folder no longer opens on Unity's "Opening file failed" message.
+- For tools: `VrcFury.TooOld` says when the installed VRCFury can't be run by a hidden build (`HiddenAvatarBuild.Blockers`
+  gives it).
+- For tools: `ShownContent.FillInSteps` builds a long page over several frames, `MaterialSides.Measure` and
+  `VpmDependencies.PrepareAsync` read in the background.
+
 ## 0.5.38 — 2026-12-28
 
 - **The hand player has 24 designs.** A new N4N0 comes with Dune Light. One placed before keeps its plain frame until you choose a

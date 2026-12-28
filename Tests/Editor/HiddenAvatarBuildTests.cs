@@ -178,6 +178,29 @@ public sealed class HiddenAvatarBuildTests
         Assert.That(build.Error, Is.EqualTo(blockers[0].Title));
     }
 
+    [Test] public void AVrcFuryTooOldToRunIsSaidInsteadOfFailingTheBuild()
+    {
+        if (!VrcFury.Installed || VrcFury.Find("VF.Builder.VRCFuryBuilder") == null) Assert.Ignore("VRCFury isn't installed.");
+        const string context = "VF.Utils.VRCFuryBuildContext";
+        var known = VrcFury.Find(context);
+        // As VRCFury 1.1368 is: installed, without a build context.
+        var types = (System.Collections.IDictionary)typeof(VrcFury).GetField("Types", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+        types[context] = null;
+        try
+        {
+            // The avatar has no VRCFury component: VRCFury's steps are in its build all the same.
+            var blockers = HiddenAvatarBuild.Blockers(source);
+            var build = Start(Steps(("never", _ => throw new InvalidOperationException("ran"))));
+
+            Assert.That(blockers.Single().Title, Does.Contain("too old").And.Contain(VrcFury.OldestBuilt));
+            Assert.That(build.Error, Is.EqualTo(blockers[0].Title));
+            Assert.That(build.Copy, Is.Null);
+            Assert.That(Assert.Throws<InvalidOperationException>(() => VrcFury.BuildContext()).Message, Is.EqualTo(blockers[0].Title));
+        }
+        finally { types[context] = known; }
+        if (known != null) Assert.That(VrcFury.TooOld, Is.Null, "the installed one is run");
+    }
+
     [Test] public void AVrcFuryTestCopyIsNotBuiltAgain()
     {
         var test = VrcFury.Find("VF.Model.VRCFuryTest");

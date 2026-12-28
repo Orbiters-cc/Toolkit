@@ -662,10 +662,22 @@ namespace Orbiters.Toolkit.Editor.Animations
         // The files this avatar's sources hold, directly or through other files (an override's controller, blend trees).
         private static HashSet<string> OurFiles(IEnumerable<AnimationSource> sources)
         {
-            var paths = sources.Select(s => AssetDatabase.GetAssetPath(s.Asset)).Where(p => p.Length > 0).Distinct().ToArray();
-            var ours = new HashSet<string>(paths, StringComparer.Ordinal);
-            if (paths.Length > 0) ours.UnionWith(AssetDatabase.GetDependencies(paths, true));
-            return ours;
+            return ProjectReferences.Used(Files(sources));
+        }
+
+        private static string[] Files(IEnumerable<AnimationSource> sources) =>
+            sources.Select(s => AssetDatabase.GetAssetPath(s.Asset)).Where(p => p.Length > 0).Distinct().ToArray();
+
+        private static readonly string[] Players = { "t:AnimatorController", "t:AnimatorOverrideController", "t:BlendTree" };
+
+        /// <summary>
+        /// Reads ahead what a plan for <paramref name="avatar"/> reads of the project's files to tell what is shared: call the
+        /// answer with the milliseconds it may take, until it returns true.
+        /// </summary>
+        internal static Func<double, bool> ReadAhead(GameObject avatar)
+        {
+            var files = Files(Sources(avatar));
+            return milliseconds => ProjectReferences.ReadAhead(milliseconds, files, Players);
         }
 
         // For each asset path, the project's controllers, override controllers and blend trees outside this avatar holding it.
@@ -674,7 +686,7 @@ namespace Orbiters.Toolkit.Editor.Animations
             var wanted = new HashSet<string>(paths, StringComparer.Ordinal);
             var found = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             // Each controller's dependencies are read again only when it changed (ProjectReferences keeps them).
-            foreach (var pair in ProjectReferences.DirectUsers(wanted, "t:AnimatorController", "t:AnimatorOverrideController", "t:BlendTree"))
+            foreach (var pair in ProjectReferences.DirectUsers(wanted, Players))
             {
                 var by = pair.Value.Where(path => !ours.Contains(path) && !wanted.Contains(path) && !BuildData(path)).Select(Path.GetFileNameWithoutExtension).ToList();
                 if (by.Count > 0) found[pair.Key] = by;

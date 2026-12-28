@@ -206,12 +206,16 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// What makes VRCFury stop a build of <paramref name="source"/> with a dialog when it isn't an upload, seen before
         /// the build: more contacts or expression parameters than VRChat allows (an upload fails on them), and, with
         /// Android or iOS as the build target, desktop shaders on the avatar's own renderers (VRCFury removes them and asks
-        /// whether the target was switched by mistake). Empty when VRCFury doesn't build the avatar. A hidden build of it
-        /// is refused; the issues say why.
+        /// whether the target was switched by mistake). Empty when VRCFury doesn't build the avatar. First, a VRCFury too old
+        /// for its steps to be run here (<see cref="VrcFury.TooOld"/>). A hidden build of it is refused; the issues say why.
         /// </summary>
         public static List<AvatarIssue> Blockers(GameObject source)
         {
             var issues = new List<AvatarIssue>();
+            // Its steps are in every avatar's build, with VRCFury components or without.
+            if (source != null && VrcFury.TooOld is string old)
+                issues.Add(new AvatarIssue(IssueLevel.Warning, old,
+                    "Your uploads aren't affected. Update VRCFury in Creator Companion (or ALCOM), then try again.", "VRCFury"));
             if (source == null || !VrcFury.Builds(source)) return issues;
             int contacts = source.GetComponentsInChildren<ContactBase>(true).Length;
             if (contacts > MaxContacts)

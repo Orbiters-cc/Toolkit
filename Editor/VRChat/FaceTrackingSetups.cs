@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -81,6 +82,18 @@ namespace Orbiters.Toolkit.Editor.VRChat
         public static string Value(string parameter)
         {
             if (string.IsNullOrEmpty(parameter)) return null;
+            if (Known.TryGetValue(parameter, out string known)) return known;
+            if (Known.Count >= KeptNames) Known.Clear();
+            return Known[parameter] = ReadValue(parameter);
+        }
+
+        // What a name says never changes, and an avatar's controllers name the same few hundred parameters thousands of times:
+        // each is matched once. Asked from worker threads too.
+        private static readonly ConcurrentDictionary<string, string> Known = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        private const int KeptNames = 20000;
+
+        private static string ReadValue(string parameter)
+        {
             string name = OscmoothSuffix.Replace(OscmoothPrefix.Replace(parameter, ""), "");
             int unified = name.IndexOf("v2/", StringComparison.Ordinal);
             if (unified >= 0)

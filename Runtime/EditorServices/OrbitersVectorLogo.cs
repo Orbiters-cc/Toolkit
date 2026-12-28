@@ -72,18 +72,51 @@ public sealed class OrbitersVectorLogo : VisualElement
 
     private static float Parse(string value) => float.Parse(value, CultureInfo.InvariantCulture);
 
+    // A path's commands and numbers ("M1.5.5-2" is M, 1.5, .5 and -2), the rest skipped: what Number and a letter match, read
+    // by hand (an expression took most of the time of a detailed logo).
+    internal static List<string> Tokens(string d)
+    {
+        var tokens = new List<string>(d.Length / 4);
+        int at = 0;
+        bool Digit(int i) => i < d.Length && d[i] >= '0' && d[i] <= '9';
+        while (at < d.Length)
+        {
+            if ("MmLlHhVvCcSsQqTtAaZz".IndexOf(d[at]) >= 0) { tokens.Add(d.Substring(at++, 1)); continue; }
+            int end = at;
+            if (d[end] == '-' || d[end] == '+') end++;
+            int digits = end;
+            while (Digit(end)) end++;
+            bool whole = end > digits;
+            if (end < d.Length && d[end] == '.' && (whole || Digit(end + 1)))
+            {
+                end++;
+                while (Digit(end)) end++;
+            }
+            else if (!whole) { at++; continue; }
+            if (end < d.Length && (d[end] == 'e' || d[end] == 'E'))
+            {
+                int power = end + 1;
+                if (power < d.Length && (d[power] == '-' || d[power] == '+')) power++;
+                if (Digit(power)) { end = power; while (Digit(end)) end++; }
+            }
+            tokens.Add(d.Substring(at, end - at));
+            at = end;
+        }
+        return tokens;
+    }
+
     // Every command made absolute: M, L, C, Q and Z only (arcs become short lines).
     private static PathData Read(string d, FillRule rule)
     {
         var data = new PathData { rule = rule };
-        var tokens = Regex.Matches(d, "[MmLlHhVvCcSsQqTtAaZz]|" + Number);
+        var tokens = Tokens(d);
         int i = 0; char kind = 'M';
         Vector2 current = Vector2.zero, start = Vector2.zero, control = Vector2.zero;
         bool curve = false, quad = false;
-        float Next() => Parse(tokens[i++].Value);
+        float Next() => Parse(tokens[i++]);
         while (i < tokens.Count)
         {
-            if (char.IsLetter(tokens[i].Value[0])) kind = tokens[i++].Value[0];
+            if (char.IsLetter(tokens[i][0])) kind = tokens[i++][0];
             bool relative = char.IsLower(kind);
             Vector2 Point() { var p = new Vector2(Next(), Next()); return relative ? current + p : p; }
             switch (char.ToUpperInvariant(kind))
@@ -131,7 +164,7 @@ public sealed class OrbitersVectorLogo : VisualElement
                 case 'Z':
                     data.commands.Add(new Command { kind = 'Z', points = Array.Empty<Vector2>() });
                     current = start; curve = false;
-                    if (i < tokens.Count && !char.IsLetter(tokens[i].Value[0])) throw new FormatException("Invalid SVG logo path.");
+                    if (i < tokens.Count && !char.IsLetter(tokens[i][0])) throw new FormatException("Invalid SVG logo path.");
                     break;
                 default: throw new FormatException("Unsupported SVG path command " + kind + ".");
             }
