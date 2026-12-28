@@ -221,6 +221,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             panel.gameObject.SetActive(false);
             // The hand player (N4N0Installer.Player), after the controller made N4N0's icon it shows.
             AddPlayer(root.transform, folder);
+            PlaceDesigns(root.transform, Designs.Where(d => d.Id == DefaultDesign).ToList(), folder, undo: false);
             // Quest's N4N0, which mobile builds keep instead (N4N0Installer.Mobile).
             AddMobile(root.transform, folder, model, material);
             // The capture kit and camera rig Orbiters - N4N0 records with (N4N0Installer.Capture).

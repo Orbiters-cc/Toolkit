@@ -47,6 +47,18 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
         public static List<AttachmentOption> Options(GameObject placed) =>
             placed == null ? new List<AttachmentOption>() : OptionSources.SelectMany(source => source(placed) ?? Enumerable.Empty<AttachmentOption>()).ToList();
 
+        private static readonly List<Func<GameObject, IEnumerable<AttachmentPicker>>> PickerSources = new List<Func<GameObject, IEnumerable<AttachmentPicker>>>();
+
+        /// <param name="pickers">The choices of several things a prop below an object offers once it is on an avatar.</param>
+        public static void RegisterPickers(Func<GameObject, IEnumerable<AttachmentPicker>> pickers)
+        {
+            if (pickers != null && !PickerSources.Contains(pickers)) PickerSources.Add(pickers);
+        }
+
+        /// <summary>The choices of several things the props below <paramref name="placed"/> offer (the hand player's designs), for the tools' cards.</summary>
+        public static List<AttachmentPicker> Pickers(GameObject placed) =>
+            placed == null ? new List<AttachmentPicker>() : PickerSources.SelectMany(source => source(placed) ?? Enumerable.Empty<AttachmentPicker>()).ToList();
+
         private static readonly List<Func<GameObject, GameObject, Task>> Carries = new List<Func<GameObject, GameObject, Task>>();
 
         /// <param name="carry">
@@ -83,12 +95,48 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
                 }
                 if (!changed) break;
             }
+            var pickedBefore = Pickers(from);
+            foreach (var picker in Pickers(to))
+            {
+                var was = pickedBefore.FirstOrDefault(p => p.Label == picker.Label);
+                var names = was?.Chosen.Select(i => was.Items[i].Name).ToList() ?? new List<string>();
+                var chosen = Enumerable.Range(0, picker.Items.Count).Where(i => names.Contains(picker.Items[i].Name)).ToList();
+                if (chosen.Count == 0 || chosen.SequenceEqual(picker.Chosen)) continue;
+                try { picker.Choose(chosen); }
+                catch (Exception e) { Debug.LogWarning("[Orbiters] " + (to != null ? to.name : "The item") + " was updated without its earlier " + picker.Label + ": " + e.Message); }
+            }
             foreach (var carry in Carries)
             {
                 try { _ = carry(from, to); }
                 catch (Exception e) { Debug.LogWarning("[Orbiters] " + (to != null ? to.name : "The item") + " was updated without some of its earlier choices: " + e.Message); }
             }
         }
+    }
+
+    /// <summary>
+    /// A choice of several things among many a prop can carry on an avatar (the hand player's designs), each with pictures and
+    /// what it costs; at least one, changed in place (with Undo).
+    /// </summary>
+    public sealed class AttachmentPicker
+    {
+        public sealed class Item
+        {
+            public string Name, Tooltip;
+            /// <summary>What it costs the avatar, a line each.</summary>
+            public IReadOnlyList<string> Details;
+            /// <summary>How it looks, and another look at it while the pointer is over it.</summary>
+            public Func<Texture> Picture, OtherPicture;
+        }
+
+        public string Label, Tooltip;
+        public IReadOnlyList<Item> Items;
+        /// <summary>The places in <see cref="Items"/> of those it carries now, in order; empty before any choice.</summary>
+        public IReadOnlyList<int> Chosen;
+        /// <summary>What is there before any choice.</summary>
+        public string None;
+        /// <summary>What a choice costs the avatar in all, and what it does.</summary>
+        public Func<IReadOnlyList<int>, string> Cost, Says;
+        public Action<IReadOnlyList<int>> Choose;
     }
 
     /// <summary>A setting of a prop on an avatar: one of a few choices, switched in place (with Undo).</summary>

@@ -236,7 +236,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (previous != light.range && HasPlayer(n4n0))
             {
                 var options = OptionsOf(n4n0);
-                ApplyOptions(n4n0, options.textSync, options.walkBoost, options.replace, options.thumbnailBytes, true, HasDrone(n4n0), refit: true);
+                ApplyOptions(n4n0, options.textSync, options.walkBoost, options.replace, options.thumbnailBytes, true, HasDrone(n4n0), refit: true, DesignsOf(n4n0).Count);
             }
         }
 

@@ -220,9 +220,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// </para>
         /// </summary>
         public static void SetOptions(Transform n4n0, int textSync, bool walkBoost, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes, bool light = false, bool? drone = null) =>
-            ApplyOptions(n4n0, textSync, walkBoost, replace, thumbnailBytes, light, drone ?? HasDrone(n4n0), refit: false);
+            ApplyOptions(n4n0, textSync, walkBoost, replace, thumbnailBytes, light, drone ?? HasDrone(n4n0), refit: false, DesignsOf(n4n0).Count);
 
-        private static void ApplyOptions(Transform n4n0, int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool refit)
+        private static void ApplyOptions(Transform n4n0, int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool refit, int designs)
         {
             if (!TextSyncCounts.Contains(textSync)) throw new ArgumentOutOfRangeException(nameof(textSync), "N4N0 has 4, 8 or 16 text sync values.");
             if (!OfferedThumbnailBytes.Contains(thumbnailBytes)) throw new ArgumentOutOfRangeException(nameof(thumbnailBytes), "N4N0's thumbnails are 72 or 128 bytes.");
@@ -234,20 +234,21 @@ namespace Orbiters.Toolkit.Editor.VRChat
             // Without the drone there is no screen for these.
             if (!drone) (replace, thumbnailBytes) = (false, DefaultThumbnailBytes);
             if (!refit && OptionsOf(n4n0) == (textSync, walkBoost, replace, thumbnailBytes, light) && HasDrone(n4n0) == drone && HasParameter(found, Visible) == drone &&
-                DroneObjectsSet(n4n0, drone) && (!drone || ScreenDraws(n4n0, thumbnailBytes)) && LightSet(n4n0, light, drone))
+                DroneObjectsSet(n4n0, drone) && (!drone || ScreenDraws(n4n0, thumbnailBytes)) && LightSet(n4n0, light, drone) &&
+                DesignsDriven(found.controller) == (designs > 1 ? designs : 0))
                 return;
             if (found.menuIndex < 0) throw new InvalidOperationException("This N4N0's menu was changed: add it again.");
             // Before anything of this N4N0 changes: files still to be made need the project's scripts to compile. (A light it
             // has not yet gets its range when it is added: its files count as still to be made.)
             var lamp = n4n0.Find(LightObject);
             if (light && lamp == null || !Ready(Made(SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, drone, HasPlayer(n4n0),
-                    light ? lamp.GetComponent<UnityEngine.Light>().range : LightRange))))
+                    light ? lamp.GetComponent<UnityEngine.Light>().range : LightRange, designs))))
                 ScriptErrors.Check();
             if (drone) SetScreenThumbnails(n4n0, thumbnailBytes);
             SetDroneObjects(n4n0, drone);
             SetLightObject(n4n0, light, drone);
             float range = light ? n4n0.Find(LightObject).GetComponent<UnityEngine.Light>().range : LightRange;
-            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, drone, HasPlayer(n4n0), range);
+            var (controller, parameters, menu) = Shared(textSync, walkBoost, replace, thumbnailBytes, light, drone, HasPlayer(n4n0), range, designs);
             component = VrcFury.OwnComponent(component);
             var serialized = new SerializedObject(component);
             VrcFury.Reference(serialized.FindProperty("content.controllers").GetArrayElementAtIndex(found.controllerIndex).FindPropertyRelative("controller"), controller);
@@ -272,6 +273,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private sealed class Found
         {
             public VRCExpressionParameters parameters;
+            public AnimatorController controller;
             public int controllerIndex, parametersIndex, menuIndex = -1;
         }
 
@@ -303,7 +305,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                             var menu = menus.GetArrayElementAtIndex(m).FindPropertyRelative("menu.objRef")?.objectReferenceValue as VRCExpressionsMenu;
                             if (menu != null && menu.controls.Any(x => x.name == MenuPath)) { menuIndex = m; break; }
                         }
-                        return new Found { parameters = asset, controllerIndex = c, parametersIndex = i, menuIndex = menuIndex };
+                        return new Found { parameters = asset, controller = controller, controllerIndex = c, parametersIndex = i, menuIndex = menuIndex };
                     }
                 }
             }
@@ -335,11 +337,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             tree.children = children;
         }
 
-        private static string SharedFolder(int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool player, float range)
+        private static string SharedFolder(int textSync, bool walkBoost, bool replace, int thumbnailBytes, bool light, bool drone, bool player, float range, int designs)
         {
             string folder = OptionsFolder + "Text slots " + textSync + (walkBoost ? " + walk boost" : "") + (replace ? " + screen in VR" : "") +
                             (thumbnailBytes != DefaultThumbnailBytes ? " + " + thumbnailBytes + " B thumbnails" : "") + (light ? " + light" : "") +
-                            (drone ? "" : " + no drone") + (player ? "" : " + no hand player");
+                            (drone ? "" : " + no drone") + (player ? "" : " + no hand player") + (player && designs > 1 ? " + " + designs + " designs" : "");
             // The fitted lamp range is part of the manual clips when a player shares the light.
             if (light && player && range != LightRange)
                 folder += " " + range.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " m";
@@ -355,9 +357,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         // The controller, parameters and menu for a choice of options, made once in their shared folder.
         private static (AnimatorController controller, VRCExpressionParameters parameters, VRCExpressionsMenu menu) Shared(int textSync, bool walkBoost, bool replace,
-            int thumbnailBytes, bool light, bool drone, bool player, float range)
+            int thumbnailBytes, bool light, bool drone, bool player, float range, int designs)
         {
-            string folder = SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, drone, player, range);
+            string folder = SharedFolder(textSync, walkBoost, replace, thumbnailBytes, light, drone, player, range, designs);
             var made = Made(folder);
             if (Ready(made)) return made;
             if (VrcFury.Writer == null) throw new InvalidOperationException("Install VRCFury in Creator Companion to change N4N0's options.");
@@ -365,7 +367,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
             System.IO.Directory.CreateDirectory(folder); AssetDatabase.ImportAsset(folder);
             var root = new GameObject("N4N0 options");
-            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player, range, drone); }
+            try { BuildController(root, folder, textSync, walkBoost, replace, thumbnailBytes, light, player, range, drone, designs); }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
             ForgetUndo(folder);

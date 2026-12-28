@@ -38,6 +38,8 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
         public string N4N0Version;
         /// <summary>Whether the N4N0 prop has its hand player (<see cref="N4N0Installer.PlayerOpen"/>, screen version 19).</summary>
         public bool N4N0Player;
+        /// <summary>The ids of the hand player's designs, in the order it shows them (<see cref="N4N0Installer.Designs"/>).</summary>
+        public IReadOnlyList<string> N4N0PlayerDesigns = new List<string>();
         /// <summary>
         /// The assets of My Avatar's gallery the avatar carries (their installation receipts, as the build started): Orbiters -
         /// N4N0 shows their newer releases in its Unity projects tab, with Update &amp; upload.
@@ -284,6 +286,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
                     if (N4N0Screen > 0) { json.WritePropertyName("screen"); json.WriteValue(N4N0Screen); }
                     if (!string.IsNullOrEmpty(N4N0Version)) { json.WritePropertyName("version"); json.WriteValue(N4N0Version); }
                     if (N4N0Player) { json.WritePropertyName("player"); json.WriteValue(true); }
+                    if (N4N0PlayerDesigns.Count > 0) Strings(json, "player_designs", N4N0PlayerDesigns);
                     json.WriteEndObject();
                 }
                 json.WriteEndObject();

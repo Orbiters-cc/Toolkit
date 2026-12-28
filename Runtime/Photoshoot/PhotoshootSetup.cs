@@ -420,12 +420,23 @@ namespace Orbiters.Toolkit.Editor.Photoshoot
             File.WriteAllText(Path.Combine(WriteRoot, path), setup.ToJson());
         }
 
+        private static void Writable(string file)
+        {
+            if (!File.Exists(file)) return;
+            var attributes = File.GetAttributes(file);
+            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
+        }
+
         // The library file copied beside the setup as "<name><ext>"; the copy already there is kept when no source is known.
         private static string Copy(string source, string folder, string name, string kept, string keptFolder = null)
         {
             if (string.IsNullOrEmpty(source) || !File.Exists(source)) return kept != null && File.Exists(Path.Combine(keptFolder ?? folder, kept)) ? kept : "";
             string file = name + Path.GetExtension(source).ToLowerInvariant();
-            File.Copy(source, Path.Combine(folder, file), true);
+            string target = Path.Combine(folder, file);
+            // A copy of a read-only file is read-only too: the next save could not replace it.
+            Writable(target);
+            File.Copy(source, target, true);
+            Writable(target);
             return file;
         }
 

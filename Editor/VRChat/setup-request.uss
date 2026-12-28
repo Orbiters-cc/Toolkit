@@ -12,6 +12,17 @@
 .orbiters-setup__card { margin-top: 16px; padding: 4px 12px; border-radius: 14px; background-color: #262626; border-width: 1px; border-color: rgba(255, 255, 255, 0.05); }
 .orbiters-setup__row { flex-direction: row; align-items: center; padding: 8px 0; }
 .orbiters-setup__row--divided { border-top-width: 1px; border-color: #2f2f2f; }
+.orbiters-setup__heading { margin: 9px 0 5px 0; padding: 0; font-size: 11px; color: #c4c4c4; white-space: normal; }
+.orbiters-setup__avatars { margin: 0 -6px 4px -6px; }
+.orbiters-setup__avatar { flex-direction: row; align-items: center; height: 44px; margin: 2px 0; padding: 0 10px; border-radius: 10px; background-color: rgba(0, 218, 109, 0.10); cursor: link; transition-property: background-color; transition-duration: 0.12s; }
+.orbiters-setup__avatar:hover { background-color: rgba(0, 218, 109, 0.16); }
+.orbiters-setup__avatar--off { background-color: #2c2c2c; }
+.orbiters-setup__avatar--off:hover { background-color: #343434; }
+.orbiters-setup__avatar .orbiters-check { margin-right: 10px; }
+.orbiters-setup__avatar Label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbiters-setup__avatar .orbiters-setup__detail { margin-top: 1px; }
+.orbiters-setup__avatar--off .orbiters-setup__name { color: #9a9a9a; }
+.orbiters-setup__avatar--off .orbiters-check { background-color: #4a4a4a; }
 .orbiters-setup__icon { width: 30px; height: 30px; flex-shrink: 0; margin-right: 11px; border-radius: 9px; background-color: #303030; align-items: center; justify-content: center; }
 .orbiters-setup__icon .orbiters-icon { width: 15px; height: 15px; --icon-color: #d6d6d6; }
 .orbiters-setup__row-texts { flex-grow: 1; flex-shrink: 1; min-width: 0; }
@@ -33,3 +44,4 @@
 .orbiters-setup .orbiters-setup__later:hover { background-color: #474747; }
 .orbiters-setup .orbiters-setup__add { min-width: 140px; }
 .orbiters-setup .orbiters-setup__add:hover { background-color: #19e27d; }
+.orbiters-setup .orbiters-setup__add:disabled { opacity: 0.45; }

@@ -1,5 +1,15 @@
 # Orbiters Toolkit
 
+## 0.5.38 — 2026-12-28
+
+- **The hand player has 24 designs.** A new N4N0 comes with Dune Light. One placed before keeps its plain frame until you choose a
+  design on its card in My Avatar and upload again. Only the chosen designs are in the upload, 17 to 81 KB of download each.
+- With two designs or more, **Change design** (Action Menu, N4N0) shows the next one, for everyone and kept between sessions. It takes
+  1 synced bit for 2 designs, up to 5 for all 24; none with a single design.
+- **Adding N4N0 to an avatar the project has several times asks which ones.** All are listed and selected; deselect those you don't
+  want. Nothing is added before you press the button.
+- A photoshoot background or pose that is a read-only file no longer stops the arrangement from being kept.
+
 ## 0.5.37 — 2026-12-27
 
 - For tools: `ShownContent.WhenShown` builds an Inspector's content the first time it is on screen. Unity builds every

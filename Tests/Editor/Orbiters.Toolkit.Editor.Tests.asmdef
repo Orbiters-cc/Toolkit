@@ -41,6 +41,7 @@
     "VRC.SDK3.Dynamics.Contact.dll",
     "VRC.SDK3.Dynamics.Constraint.dll",
     "VRCSDKBase-Editor.dll",
+    "VRCCore-Editor.dll",
     "Newtonsoft.Json.dll"
   ]
 }

@@ -85,8 +85,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <param name="light">Adds the light's parameters, layer and submenu (<see cref="LightController"/>).</param>
         /// <param name="drone">With the drone (<see cref="Drone"/>): N4N0 floating beside its wearer, its speech panel, its menu on
         /// a screen, the link card and the screen mirror. Without it none of their parameters, layers or menu entries are there.</param>
+        /// <param name="designs">How many designs the hand player switches between (<see cref="PlayerDesignLayers"/>).</param>
         internal static void BuildController(GameObject root, string folder, int textSync, bool walkBoost = false, bool replace = false, int thumbnailBytes = DefaultThumbnailBytes,
-            bool light = false, bool player = true, float manualRange = LightRange, bool drone = false)
+            bool light = false, bool player = true, float manualRange = LightRange, bool drone = false, int designs = 1)
         {
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/N4N0.controller");
             if (drone)
@@ -187,7 +188,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (light) LightController(controller, folder, parameters, controls, player, manualRange, drone);
             CaptureController(controller, parameters, controls, drone);
             // An N4N0 placed from a gallery release before the hand player has no player to drive (its options' controllers).
-            if (player) PlayerController(controller, parameters, controls, textSync, light);
+            if (player)
+            {
+                PlayerController(controller, parameters, controls, textSync, light);
+                PlayerDesignLayers(controller, parameters, controls, designs);
+            }
             else
             {
                 // Without the player it is the packed layout (screen version 18): Orbiters - N4N0 counts its bits and offers no player.
@@ -218,7 +223,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private static void FitActionMenu(string folder, List<VRCExpressionsMenu.Control> controls)
         {
             if (controls.Count <= VRCExpressionsMenu.MAX_CONTROLS) return;
-            var options = controls.Where(c => c.name == "Walk boost" || c.name == "Light" || c.name == "Record" || c.name == "Hand player").ToList();
+            var options = controls.Where(c => c.name == "Walk boost" || c.name == "Light" || c.name == "Record" || c.name == "Hand player" || c.name == "Change design").ToList();
             var menu = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
             menu.controls = options;
             AssetDatabase.CreateAsset(menu, AssetDatabase.GenerateUniqueAssetPath(folder + "/N4N0 more menu.asset"));

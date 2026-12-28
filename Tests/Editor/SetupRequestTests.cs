@@ -1,11 +1,19 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using Orbiters.Toolkit.Editor.VRChat;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using UnityEngine.UIElements;
+using VRC.Core;
 
 namespace Orbiters.Toolkit.Editor.Tests
 {
@@ -14,6 +22,7 @@ namespace Orbiters.Toolkit.Editor.Tests
     {
         private string path;
         private Action<bool> switchServer;
+        private Func<string, string, Task<List<ProjectSetupRequests.AvatarPlace>>> findAvatars;
 
         [SetUp]
         public void SetUp()
@@ -21,12 +30,15 @@ namespace Orbiters.Toolkit.Editor.Tests
             // Outside the project's own folder: an answer to it is then left alone.
             path = Path.Combine(Path.GetTempPath(), "orbiters-setup-request-" + Guid.NewGuid().ToString("N") + ".json");
             switchServer = SetupRequestWindow.SwitchServer;
+            findAvatars = SetupRequestWindow.FindAvatars;
+            List(Place("Test avatar", "Assets/Test.unity"));
         }
 
         [TearDown]
         public void TearDown()
         {
             SetupRequestWindow.SwitchServer = switchServer;
+            SetupRequestWindow.FindAvatars = findAvatars;
             SetupRequestWindow.Current = null;
             if (File.Exists(path)) File.Delete(path);
         }
@@ -97,6 +109,141 @@ namespace Orbiters.Toolkit.Editor.Tests
                 Assert.AreEqual(System.Diagnostics.Process.GetCurrentProcess().Id, (int)said["pid"]);
             }
             finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        }
+
+        private static ProjectSetupRequests.AvatarPlace Place(string name, string scene) => new ProjectSetupRequests.AvatarPlace { Name = name, Scene = scene };
+        private static void List(params ProjectSetupRequests.AvatarPlace[] avatars) => SetupRequestWindow.FindAvatars = (_, __) => Task.FromResult(avatars.ToList());
+
+        // Several copies of the avatar: all listed and ticked, and the button says on how many.
+        [Test]
+        public void EveryMatchingAvatarIsListedAndTickedToChooseFrom()
+        {
+            List(Place("Canine", "Assets/Canine.unity"), Place("Canine Halloween", "Assets/Canine.unity"), Place("Canine", "Assets/Beach.unity"));
+            var window = Window(Request(Here));
+            try
+            {
+                var root = window.rootVisualElement;
+                var add = root.Q<Button>("setup-add");
+                var boxes = root.Query<CheckBox>().ToList();
+                Assert.AreEqual(3, boxes.Count);
+                Assert.IsTrue(boxes.All(b => b.Value));
+                Assert.AreEqual(("Add to 3 avatars", "Add N4N0 to 3 avatars?"), (add.text, root.Q<Label>("setup-title").text));
+                StringAssert.Contains("will be installed on the selected ones", root.Q<Label>("setup-heading").text);
+
+                void Press(int i)
+                {
+                    using (var press = PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown, button = 0 })) { press.target = boxes[i]; boxes[i].SendEvent(press); }
+                }
+                Press(1);
+                Assert.AreEqual("Add to 2 avatars", add.text);
+                CollectionAssert.AreEqual(new[] { "Assets/Canine.unity", "Assets/Beach.unity" }, window.Kept.Select(p => p.Scene).ToList());
+                Press(0);
+                Assert.AreEqual(("Add to 1 avatar", "Add N4N0 to Canine?"), (add.text, root.Q<Label>("setup-title").text));
+                Press(2);
+                Assert.IsFalse(add.enabledSelf, "nothing to add to");
+                Press(1);
+                Assert.IsTrue(add.enabledSelf);
+                CollectionAssert.AreEqual(new[] { "Canine Halloween" }, window.Kept.Select(p => p.Name).ToList());
+            }
+            finally { UnityEngine.Object.DestroyImmediate(window); }
+        }
+
+        [Test]
+        public void AnAvatarNoLongerInTheProjectCannotBeAddedTo()
+        {
+            List();
+            var window = Window(Request(Here));
+            try { Assert.IsFalse(window.rootVisualElement.Q<Button>("setup-add").enabledSelf); }
+            finally { UnityEngine.Object.DestroyImmediate(window); }
+        }
+
+        private sealed class FakeGallery : ProjectSetupRequests.IGalleryItems
+        {
+            public readonly List<string> Started = new List<string>();
+            public string Fails;
+            public string Start(GameObject avatar, int assetId, string version) { Started.Add(avatar.name); return avatar.name; }
+            public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : ("done", null, "1.0.41");
+            public void Show(string job) { }
+        }
+
+        // From the request to its result: every copy found (in open scenes and in scene files, a prefab's too), nothing added before
+        // the answer, then the items on the ones kept, one failing leaving the others theirs.
+        [UnityTest]
+        public IEnumerator TheItemsGoOnTheAvatarsKeptAndNoOther()
+        {
+            const string avatarId = "avtr_00000000-1228-4000-8000-000000000001";
+            var sandbox = TestUndoSandbox.Begin();
+            string folder = "Assets/__OrbitersSetupTest-" + Guid.NewGuid().ToString("N"), requestId = "test-" + Guid.NewGuid().ToString("N");
+            AssetDatabase.CreateFolder("Assets", folder.Substring(7));
+            ProjectSetupRequests.TestFolder = Path.Combine(Path.GetTempPath(), "OrbitersSetupTest-" + Guid.NewGuid().ToString("N"));
+            string request = Path.Combine(ProjectSetupRequests.Folder, requestId + ".json"), result = Path.Combine(ProjectSetupRequests.Folder, requestId + ".result.json");
+            var gallery = ProjectSetupRequests.Gallery; var ask = ProjectSetupRequests.Ask;
+            var fake = new FakeGallery();
+            var scenes = new List<Scene>();
+            try
+            {
+                GameObject Avatar(string name) { var go = new GameObject(name); go.AddComponent<PipelineManager>().blueprintId = avatarId; return go; }
+                Scene Saved(string name, params GameObject[] roots)
+                {
+                    // From an empty file: Unity adds no new scene beside one that was never saved.
+                    string path = folder + "/" + name + ".unity";
+                    File.WriteAllText(path, "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &1\nOcclusionCullingSettings:\n  m_ObjectHideFlags: 0\n");
+                    AssetDatabase.ImportAsset(path);
+                    var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive); scenes.Add(scene);
+                    foreach (var root in roots) SceneManager.MoveGameObjectToScene(root, scene);
+                    EditorSceneManager.SaveScene(scene);
+                    return scene;
+                }
+                var plain = Avatar("Prefab canine"); plain.GetComponent<PipelineManager>().blueprintId = "";
+                var prefab = PrefabUtility.SaveAsPrefabAsset(plain, folder + "/Prefab canine.prefab"); UnityEngine.Object.DestroyImmediate(plain);
+                GameObject Instance(string name) { var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab); if (name != null) go.name = name; go.GetComponent<PipelineManager>().blueprintId = avatarId; PrefabUtility.RecordPrefabInstancePropertyModifications(go.GetComponent<PipelineManager>()); return go; }
+                var holder = new GameObject("Holder"); var inside = Avatar("Canine: \"Beach\""); inside.transform.SetParent(holder.transform); inside.SetActive(false);
+                var other = new GameObject("Someone else"); other.AddComponent<PipelineManager>().blueprintId = avatarId.Replace("0001", "0002");
+                var one = Saved("One", Avatar("Canine"), Avatar("Canine Halloween"), other);
+                var two = Saved("Two", holder, Instance("Canine as prefab"), Instance(null));
+
+                // From the files: the same avatars, by the same keys as the open scenes'.
+                var finding = ProjectSetupRequests.FindAvatars(avatarId, "?");
+                while (!finding.IsCompleted) yield return null;
+                var open = finding.Result;
+                CollectionAssert.AreEquivalent(new[] { "Canine", "Canine Halloween", "Canine: \"Beach\"", "Canine as prefab", "Prefab canine" }, open.Select(a => a.Name).ToList());
+                var files = new[] { "One", "Two" }.Select(n => folder + "/" + n + ".unity").SelectMany(p => ProjectSetupRequests.InSceneFile(Path.GetFullPath(p), p, avatarId)).ToList();
+                CollectionAssert.AreEquivalent(open.Select(a => a.Scene + " " + a.Key).ToList(), files.Select(a => a.Scene + " " + a.Key).ToList());
+                foreach (var file in files.Where(f => f.Name != null)) Assert.AreEqual(open.Single(o => o.Key == file.Key && o.Scene == file.Scene).Name, file.Name);
+
+                Directory.CreateDirectory(ProjectSetupRequests.Folder);
+                var asked = new JObject
+                {
+                    ["schema"] = 1, ["id"] = requestId, ["server"] = Here, ["avatar"] = new JObject { ["id"] = avatarId, ["name"] = "Canine" },
+                    ["items"] = new JArray(new JObject { ["kind"] = "gallery", ["assetId"] = 30, ["name"] = "N4N0" }), ["then"] = new JArray(),
+                };
+                File.WriteAllText(request, asked.ToString());
+                ProjectSetupRequests.Gallery = fake;
+                int questions = 0; ProjectSetupRequests.Ask = (_, id) => { if (id == requestId) questions++; };
+                for (int i = 0; i < 3; i++) ProjectSetupRequests.Tick();
+                Assert.AreEqual((3, 0), (questions, fake.Started.Count), "nothing before the answer");
+
+                fake.Fails = "Canine as prefab";
+                ProjectSetupRequests.Answer(request, requestId, true, open.Where(a => a.Name != "Canine" && a.Name != "Prefab canine"));
+                for (int i = 0; i < 12 && !File.Exists(result); i++) ProjectSetupRequests.Tick();
+                CollectionAssert.AreEquivalent(new[] { "Canine Halloween", "Canine: \"Beach\"", "Canine as prefab" }, fake.Started);
+                var said = JObject.Parse(File.ReadAllText(result));
+                Assert.AreEqual("failed", (string)said["status"], "one was not");
+                StringAssert.Contains("added to Canine Halloween, Canine: \"Beach\".", (string)said["message"]);
+                StringAssert.Contains("Not added to Canine as prefab: No version for it.", (string)said["message"]);
+                Assert.AreEqual(3, said["avatars"].Count());
+                Assert.AreEqual(1, said["installed"].Count());
+                Assert.IsFalse(File.Exists(request));
+            }
+            finally
+            {
+                ProjectSetupRequests.Gallery = gallery; ProjectSetupRequests.Ask = ask;
+                if (Directory.Exists(ProjectSetupRequests.TestFolder)) Directory.Delete(ProjectSetupRequests.TestFolder, true);
+                ProjectSetupRequests.TestFolder = null;
+                foreach (var scene in scenes) EditorSceneManager.CloseScene(scene, true);
+                AssetDatabase.DeleteAsset(folder);
+                sandbox.End();
+            }
         }
 
         private SetupRequestWindow Window(JObject request)

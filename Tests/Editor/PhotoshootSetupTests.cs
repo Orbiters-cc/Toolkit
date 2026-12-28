@@ -226,6 +226,39 @@ public sealed class PhotoshootSetupTests
     }
 
     [Test]
+    public void AReadOnlyPictureIsKeptAndCanBeReplacedAtTheNextSave()
+    {
+        var avatar = Avatar();
+        var picture = new Texture2D(4, 4);
+        owned.Add(picture);
+        Directory.CreateDirectory(library);
+        string pictureFile = Path.Combine(library, "Beach.png");
+        File.WriteAllBytes(pictureFile, picture.EncodeToPNG());
+        string background = PhotoshootBackgrounds.Add(pictureFile);
+        const string path = Root + "/ReadOnly/" + PhotoshootSetupStore.FileName;
+        string copy = Path.Combine(PhotoshootSetupStore.CopiesFolder(path), "photoshoot background.png");
+        File.SetAttributes(background, File.GetAttributes(background) | FileAttributes.ReadOnly);
+        try
+        {
+            using var state = new PhotoshootState();
+            state.EnsureCatalog(avatar);
+            state.BackgroundIndex = state.Catalog.backgrounds.FindIndex(o => o.custom && o.assetPath == background);
+            Assert.That(state.BackgroundIndex, Is.GreaterThan(0));
+            PhotoshootSetupStore.Save(path, PhotoshootSetup.From(state, avatar));
+            Assert.That(File.GetAttributes(copy) & FileAttributes.ReadOnly, Is.EqualTo((FileAttributes)0), "the project's copy can be replaced");
+            // A copy an earlier version left read-only.
+            File.SetAttributes(copy, File.GetAttributes(copy) | FileAttributes.ReadOnly);
+            Assert.DoesNotThrow(() => PhotoshootSetupStore.Save(path, PhotoshootSetup.From(state, avatar)));
+            Assert.That(File.GetAttributes(background) & FileAttributes.ReadOnly, Is.EqualTo(FileAttributes.ReadOnly), "the user's own file stays as it was");
+        }
+        finally
+        {
+            foreach (string file in new[] { background, copy })
+                if (File.Exists(file)) File.SetAttributes(file, FileAttributes.Normal);
+        }
+    }
+
+    [Test]
     public void WhatIsGoneIsSaidAndTheRestComesBack()
     {
         var avatar = Avatar();

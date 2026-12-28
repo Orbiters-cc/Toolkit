@@ -90,10 +90,10 @@ public class N4N0HandPlayerTests
         Assert.IsFalse(player.Find(HandScreenInstaller.Frame).gameObject.activeSelf, "hidden until it opens");
 
         var screen = prefab.transform.Find(N4N0Installer.PlayerScreen).GetComponent<SkinnedMeshRenderer>();
-        var (face, back) = (screen.sharedMaterials[0], screen.sharedMaterials[2]);
+        var face = screen.sharedMaterials.Single();
         Assert.AreEqual("Orbiters/N4N0 Hand Player", face.shader.name);
         Assert.IsFalse(ShaderUtil.ShaderHasError(face.shader), "the shader compiles");
-        Assert.AreEqual((1f, 0f), (face.GetFloat("_Video"), back.GetFloat("_Video")));
+        Assert.AreEqual(1f, face.GetFloat("_Video"));
         // VRChat refuses an avatar with mipmapped textures that do not stream their mips.
         foreach (var texture in face.GetTexturePropertyNames().Select(face.GetTexture).Where(t => t != null && AssetDatabase.Contains(t)))
         {

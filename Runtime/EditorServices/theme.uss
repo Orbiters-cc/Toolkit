@@ -565,3 +565,11 @@
 .mcb-avatar-chip Label {
     color: #ffffff;
 }
+
+/* A list inside a card: a thin scrollbar without arrows. */
+.orbiters-slim-scroll .unity-scroller--vertical { width: 8px; min-width: 8px; margin-left: 3px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.orbiters-slim-scroll .unity-scroller--vertical .unity-scroller__low-button, .orbiters-slim-scroll .unity-scroller--vertical .unity-scroller__high-button { display: none; }
+.orbiters-slim-scroll .unity-scroller--vertical .unity-scroller__slider { margin: 0; width: 8px; min-width: 8px; }
+.orbiters-slim-scroll .unity-scroller--vertical .unity-base-slider__tracker { width: 8px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.orbiters-slim-scroll .unity-scroller--vertical .unity-base-slider__dragger { left: 1px; width: 6px; min-width: 6px; border-width: 0; border-radius: 3px; background-color: #4a4a4a; }
+.orbiters-slim-scroll .unity-scroller--vertical .unity-base-slider__dragger:hover { background-color: #6a6a6a; }

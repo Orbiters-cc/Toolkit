@@ -57,7 +57,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Manifest
             string id = avatar.GetComponent<PipelineManager>()?.blueprintId;
             var manifest = AvatarManifest.Read(avatar, id);
             // N4N0's own version, noted as the build started (its gallery folder is no longer known by now).
-            if (manifest.N4N0TextSync.HasValue) manifest.N4N0Version = N4N0Installer.BuiltVersion(avatar);
+            if (manifest.N4N0TextSync.HasValue) (manifest.N4N0Version, manifest.N4N0PlayerDesigns) = (N4N0Installer.BuiltVersion(avatar), N4N0Installer.BuiltDesigns(avatar));
             // The gallery assets, noted as the build started too (the attachments are gone from the copy by now).
             if (builtGallery.TryGetValue(avatar.GetInstanceID(), out var gallery)) manifest.Gallery.AddRange(gallery);
             // The SDK builds a copy named after the avatar.

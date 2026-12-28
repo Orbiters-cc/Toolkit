@@ -19,14 +19,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
     /// <summary>
     /// Applies the setup requests Orbiters - N4N0 leaves in this project (contracts' Docs/project-setup.md): "add N4N0 to
     /// avtr_… in Canine.unity". It asks once (<see cref="SetupRequestWindow"/>, a small window that blocks nothing: the
-    /// request waits until it is answered), opens the scene, finds the avatar by its blueprint id, has My Avatar install
-    /// each gallery item (<see cref="Gallery"/>; My Avatar's installer may ask its own questions in its window and survives
-    /// domain reloads), then saves the scene and opens the VRChat SDK's builder on the avatar, and writes the result for
-    /// the desktop. A request being worked on keeps its progress in &lt;id&gt;.state.json so a reload picks it up again.
+    /// request waits until it is answered, and lists every avatar of the project with the blueprint id asked for, to choose
+    /// among), opens each chosen one's scene, has My Avatar install each gallery item (<see cref="Gallery"/>; My Avatar's
+    /// installer may ask its own questions in its window and survives domain reloads), then saves the scene and opens the
+    /// VRChat SDK's builder on the last one, and writes the result for the desktop. A request being worked on keeps its progress in &lt;id&gt;.state.json so a reload picks it up again.
     /// The folder is read every 2 s from an update timer, as an editor in the background never repaints.
     /// </summary>
     [InitializeOnLoad]
-    public static class ProjectSetupRequests
+    public static partial class ProjectSetupRequests
     {
         /// <summary>What My Avatar does for a request's gallery items (it registers itself on load).</summary>
         public interface IGalleryItems
@@ -52,7 +52,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
         private const double Interval = 2;
         private static readonly TimeSpan KeepResults = TimeSpan.FromDays(7);
 
-        internal static string Folder => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Application.dataPath)), "UserSettings", "Orbiters", "SetupRequests");
+        internal static string Folder => TestFolder ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Application.dataPath)), "UserSettings", "Orbiters", "SetupRequests");
 
         static ProjectSetupRequests()
         {
@@ -88,16 +88,24 @@ namespace Orbiters.Toolkit.Editor.VRChat
             catch (UnauthorizedAccessException) { }
         }
 
+        /// <summary>Where a test puts its own requests: the project's may hold a real one, waiting for its answer.</summary>
+        internal static string TestFolder;
+
         internal const string LoadedFile = "toolkit.json";
 
         private sealed class State
         {
+            public List<AvatarPlace> avatars = new List<AvatarPlace>();
+            /// <summary>The avatar worked on, and the last one done (−1: none yet).</summary>
+            public int at, last = -1;
+            /// <summary>Why an avatar did not get the items.</summary>
+            public SortedDictionary<int, string> failed = new SortedDictionary<int, string>();
             public int item;
             public string job;
             public List<JObject> installed = new List<JObject>();
         }
 
-        private static void Tick()
+        internal static void Tick()
         {
             string folder = Folder;
             if (!Directory.Exists(folder)) return;
@@ -148,10 +156,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
         }
 
         /// <summary>
-        /// The person's answer to the request at <paramref name="path"/>: Add starts it at the next tick (its state file),
-        /// Not now writes the result "declined". A request no longer waiting (answered, withdrawn, not in the folder) is left alone.
+        /// The person's answer to the request at <paramref name="path"/>: Add starts it at the next tick (its state file) on
+        /// the <paramref name="avatars"/> they kept, Not now writes the result "declined". A request no longer waiting (answered, withdrawn, not in the folder) is left alone.
         /// </summary>
-        internal static void Answer(string path, string id, bool add)
+        internal static void Answer(string path, string id, bool add, IEnumerable<AvatarPlace> avatars = null)
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(id) || !File.Exists(path)) return;
             if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(Folder), StringComparison.OrdinalIgnoreCase)) return;
@@ -159,7 +167,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (File.Exists(statePath)) return;
             try
             {
-                if (add) Save(statePath, new State());
+                if (add) Save(statePath, new State { avatars = (avatars ?? Enumerable.Empty<AvatarPlace>()).ToList() });
                 else Finish(path, statePath, id, "declined", "Not added: you chose Not now in Unity.", null);
             }
             catch (IOException e) { Debug.LogWarning("Orbiters Toolkit could not answer Orbiters - N4N0's request: " + e.Message); }
@@ -178,58 +186,79 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     : "Orbiters - N4N0 uses the development server but Unity's Orbiters tools use production: switch them to development (Orbiters settings) and ask again.", OtherServer);
             string avatarId = (string)request["avatar"]?["id"];
             if (string.IsNullOrEmpty(avatarId)) throw new SetupException("The request names no avatar.");
-            var avatar = FindAvatar(avatarId, (string)request["avatar"]?["scene"]);
-            if (avatar == null) throw new SetupException($"{(string)request["avatar"]?["name"] ?? avatarId} is not in this project any more.");
+            if (state.avatars.Count == 0) throw new SetupException($"{(string)request["avatar"]?["name"] ?? avatarId} is not in this project any more.");
+            if (items.FirstOrDefault(i => (string)i["kind"] != "gallery") is JObject unknown) throw new SetupException($"Unity does not know how to add \"{(string)unknown["kind"]}\": update Orbiters Toolkit.");
+            if (items.Count > 0 && Gallery == null) throw new SetupException("My Avatar is not installed in this project: add it from Orbiters - N4N0 first.");
+            var then = ((JArray)request["then"] ?? new JArray()).Select(t => (string)t).ToList();
 
+            // One avatar after the other, each saved before the next one's scene opens; one that fails leaves the others theirs.
+            while (state.at < state.avatars.Count)
+            {
+                var place = state.avatars[state.at];
+                bool stops = false;
+                try
+                {
+                    var avatar = OpenAvatar(place, avatarId);
+                    if (avatar == null) throw new SetupException("it is not in this project any more");
+                    if (!Install(avatar, items, statePath, state)) return;
+                    // Not saved (Save As cancelled): the next avatar's scene would close this one and lose it.
+                    if (then.Contains("save-scene") && !EditorSceneManager.SaveScene(avatar.scene))
+                        throw new SetupException("its scene was not saved, so what was added is only in the open scene: save it to keep it", stops: true);
+                    state.last = state.at;
+                }
+                catch (Exception ex) when (state.avatars.Count > 1)
+                {
+                    state.failed[state.at] = ex.Message.TrimEnd('.');
+                    stops = (ex as SetupException)?.Stops == true;
+                    if (!(ex is SetupException)) Debug.LogException(ex);
+                }
+                state.at = stops ? state.avatars.Count : state.at + 1;
+                state.item = 0;
+                state.job = null;
+                Save(statePath, state);
+            }
+
+            if (state.last >= 0 && then.Contains("open-build-panel") && OpenAvatar(state.avatars[state.last], avatarId) is GameObject ready) OpenBuilder(ready);
+            string names = string.Join(", ", items.Select((item, i) => ((string)item["name"] ?? "Item") + (i < state.installed.Count ? " " + (string)state.installed[i]["version"] : "")));
+            var added = Enumerable.Range(0, state.avatars.Count).Where(i => i <= state.last && !state.failed.ContainsKey(i)).ToList();
+            string message = added.Count > 0 ? $"{names} added to {string.Join(", ", added.Select(i => Called(state.avatars, i)))}." : "";
+            foreach (var failure in state.failed) message += $" Not added to {Called(state.avatars, failure.Key)}: {failure.Value}.";
+            var each = new JArray(state.avatars.Select((avatar, i) =>
+            {
+                var said = new JObject { ["name"] = avatar.Name, ["scene"] = avatar.Scene, ["status"] = added.Contains(i) ? "done" : "failed" };
+                if (state.failed.TryGetValue(i, out var why)) said["message"] = why;
+                return said;
+            }));
+            Finish(path, statePath, id, state.failed.Count == 0 && added.Count > 0 ? "done" : "failed", message.Trim(), state.installed, avatars: each);
+        }
+
+        // The request's items on one avatar; false while My Avatar works on one.
+        private static bool Install(GameObject avatar, List<JObject> items, string statePath, State state)
+        {
             while (state.item < items.Count)
             {
                 var item = items[state.item];
-                if ((string)item["kind"] != "gallery") throw new SetupException($"Unity does not know how to add \"{(string)item["kind"]}\": update Orbiters Toolkit.");
-                if (Gallery == null) throw new SetupException("My Avatar is not installed in this project: add it from Orbiters - N4N0 first.");
                 if (state.job == null)
                 {
                     state.job = Gallery.Start(avatar, (int)item["assetId"], (string)item["version"]);
                     Save(statePath, state);
                     Gallery.Show(state.job);
-                    return;
+                    return false;
                 }
                 var (status, message, version) = Gallery.Status(state.job);
-                if (status == "running") return;
+                if (status == "running") return false;
                 if (status != "done") throw new SetupException(message ?? "My Avatar could not add " + ((string)item["name"] ?? "the item") + ".");
-                state.installed.Add(new JObject { ["assetId"] = (int)item["assetId"], ["version"] = version });
+                if (state.installed.All(i => (int)i["assetId"] != (int)item["assetId"])) state.installed.Add(new JObject { ["assetId"] = (int)item["assetId"], ["version"] = version });
                 state.job = null;
                 state.item++;
                 Save(statePath, state);
             }
-
-            foreach (var step in ((JArray)request["then"] ?? new JArray()).Select(t => (string)t))
-            {
-                if (step == "save-scene") EditorSceneManager.SaveScene(avatar.scene);
-                else if (step == "open-build-panel") OpenBuilder(avatar);
-            }
-            string names = string.Join(", ", items.Select((item, i) => ((string)item["name"] ?? "Item") + (i < state.installed.Count ? " " + (string)state.installed[i]["version"] : "")));
-            Finish(path, statePath, id, "done", $"{names} added to {avatar.name}.", state.installed);
+            return true;
         }
 
-        // The avatar root whose PipelineManager has this blueprint id: in the open scenes, then the request's scene, then
-        // every scene of the project (each opened in turn, the person asked to save changes first, as Unity does).
-        internal static GameObject FindAvatar(string blueprintId, string scenePath)
-        {
-            var found = InOpenScenes(blueprintId);
-            if (found != null) return found;
-            var candidates = new List<string>();
-            if (!string.IsNullOrEmpty(scenePath) && File.Exists(scenePath)) candidates.Add(scenePath);
-            candidates.AddRange(AssetDatabase.FindAssets("t:Scene", new[] { "Assets" }).Select(AssetDatabase.GUIDToAssetPath)
-                .Where(p => p != scenePath && SceneMentions(p, blueprintId)));
-            foreach (string candidate in candidates)
-            {
-                if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) throw new SetupException("Not added: the open scene was not saved.");
-                EditorSceneManager.OpenScene(candidate, OpenSceneMode.Single);
-                found = InOpenScenes(blueprintId);
-                if (found != null) return found;
-            }
-            return null;
-        }
+        // Its name, with its scene when another avatar has the same.
+        internal static string Called(IReadOnlyList<AvatarPlace> avatars, int index) =>
+            avatars[index].Name + (avatars.Count(a => a.Name == avatars[index].Name) > 1 && !string.IsNullOrEmpty(avatars[index].Scene) ? " (" + Path.GetFileNameWithoutExtension(avatars[index].Scene) + ")" : "");
 
         /// <summary>The result's <c>reason</c> when the request's server is not the one Unity's Orbiters tools use.</summary>
         internal const string OtherServer = "other-server";
@@ -254,25 +283,6 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static bool SameServer(string a, string b) => string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
-        private static GameObject InOpenScenes(string blueprintId)
-        {
-            for (int i = 0; i < SceneManager.sceneCount; i++)
-            {
-                var scene = SceneManager.GetSceneAt(i);
-                if (!scene.isLoaded) continue;
-                foreach (var root in scene.GetRootGameObjects())
-                foreach (var pipeline in root.GetComponentsInChildren<PipelineManager>(true))
-                    if (pipeline.blueprintId == blueprintId) return pipeline.gameObject;
-            }
-            return null;
-        }
-
-        private static bool SceneMentions(string path, string blueprintId)
-        {
-            try { return File.ReadAllText(path).Contains(blueprintId); }
-            catch (IOException) { return false; }
-        }
-
         private static void OpenBuilder(GameObject avatar)
         {
             Selection.activeGameObject = avatar;
@@ -292,7 +302,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private static void Save(string statePath, State state) => SafePaths.ReplaceFile(statePath, JsonConvert.SerializeObject(state));
 
-        private static void Finish(string path, string statePath, string id, string status, string message, List<JObject> installed, string reason = null)
+        private static void Finish(string path, string statePath, string id, string status, string message, List<JObject> installed, string reason = null, JArray avatars = null)
         {
             var result = new JObject
             {
@@ -300,6 +310,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 ["finishedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["installed"] = new JArray(installed ?? new List<JObject>()),
             };
+            if (avatars != null) result["avatars"] = avatars;
             if (reason != null) result["reason"] = reason;
             if (reason == OtherServer) result["unityServer"] = OrbitersEnvironment.ApiUrl();
             SafePaths.ReplaceFile(Path.Combine(Folder, id + ".result.json"), result.ToString(Formatting.Indented));
@@ -311,7 +322,9 @@ namespace Orbiters.Toolkit.Editor.VRChat
         {
             /// <summary>What the desktop acts on, where it can (<see cref="OtherServer"/>).</summary>
             public string Reason { get; }
-            public SetupException(string message, string reason = null) : base(message) { Reason = reason; }
+            /// <summary>The person said no: the avatars left are not asked for.</summary>
+            public bool Stops { get; }
+            public SetupException(string message, string reason = null, bool stops = false) : base(message) { Reason = reason; Stops = stops; }
         }
     }
 }
