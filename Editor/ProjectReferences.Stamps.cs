@@ -77,8 +77,15 @@ namespace Orbiters.Toolkit.Editor
                 foreach (string path in deleted) any |= Wanted(path);
                 foreach (string path in movedFrom) any |= Wanted(path);
                 foreach (string path in moved) any |= Wanted(path);
+                if (any) Load();
+                // Unity omits missing targets from GetDependencies. Restoring one can leave every
+                // user's hash unchanged, just as moving one can. An import with no previous stamp
+                // could be that missing file. Ordinary saves of known assets retain hash reuse.
+                if (deleted.Length != 0 || moved.Length != 0 ||
+                    Direct.Count != 0 && Array.Exists(imported, path => entries == null || !entries.ContainsKey(path)))
+                    PathsChanged();
+
                 if (!any) return;
-                Load();
                 foreach (string path in deleted) Forget(path);
                 foreach (string path in movedFrom) Forget(path);
                 foreach (string path in imported) Record(path);

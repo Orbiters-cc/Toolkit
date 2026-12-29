@@ -287,6 +287,17 @@ namespace Orbiters.Toolkit.Editor
                 if (usedBy.TryGetValue(guid, out var users)) users.Remove(path);
         }
 
+        // A move or a restored file can change paths without changing a user's dependency hash.
+        // Discard the path-based answers together, including a walk in progress. Ordinary reimports
+        // still reuse unchanged dependencies (Unity otherwise rereads every large mesh).
+        private static void PathsChanged()
+        {
+            Direct.Clear();
+            Listed.Clear();
+            readWhole = default;
+            ahead = null;
+        }
+
         // Each asset's direct dependencies, read again only when the asset or what it uses changed, which is looked at only
         // once Unity's own count of import changes moved.
         private static readonly Dictionary<string, (uint Version, UnityEngine.Hash128 Hash, string[] Dependencies)> Direct = new Dictionary<string, (uint, UnityEngine.Hash128, string[])>(StringComparer.OrdinalIgnoreCase);

@@ -38,6 +38,45 @@ public sealed class GeneratedAssetsTests
         if (folder.StartsWith("Assets/OrbitersGeneratedTest-", StringComparison.Ordinal) && AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
     }
 
+    [Test]
+    public void DirectDependenciesFollowRenamesMovesDeletionAndRestoration()
+    {
+        string owner = folder + "/Owner.asset";
+        string original = folder + "/Old.asset";
+        string renamed = folder + "/Renamed.asset";
+        string moved = folder + "/Sub/Renamed.asset";
+        AssetDatabase.CreateFolder(folder, "Sub");
+        var mesh = new Mesh();
+        AssetDatabase.CreateAsset(mesh, original);
+        var reference = ScriptableObject.CreateInstance<BinaryReferencesFixture>();
+        reference.used = mesh;
+        AssetDatabase.CreateAsset(reference, owner);
+        AssetDatabase.SaveAssets();
+
+        void Check(string current)
+        {
+            var used = ProjectReferences.Used(new[] { owner });
+            CollectionAssert.AreEquivalent(AssetDatabase.GetDependencies(owner, true), used);
+            if (current != null) CollectionAssert.Contains(used, current);
+            foreach (string path in new[] { original, renamed, moved })
+                if (path != current) CollectionAssert.DoesNotContain(used, path);
+        }
+
+        Check(original);
+        Assert.IsEmpty(AssetDatabase.RenameAsset(original, "Renamed"));
+        Check(renamed);
+        Assert.IsEmpty(AssetDatabase.MoveAsset(renamed, moved));
+        Check(moved);
+        byte[] bytes = File.ReadAllBytes(moved);
+        byte[] meta = File.ReadAllBytes(moved + ".meta");
+        Assert.IsTrue(AssetDatabase.DeleteAsset(moved));
+        Check(null);
+        File.WriteAllBytes(moved, bytes);
+        File.WriteAllBytes(moved + ".meta", meta);
+        AssetDatabase.ImportAsset(moved, ImportAssetOptions.ForceSynchronousImport);
+        Check(moved);
+    }
+
     // A sweep reads every asset of the project: give it time.
     private static IEnumerator Wait(Task task)
     {
