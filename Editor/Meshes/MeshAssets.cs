@@ -34,9 +34,70 @@ namespace Orbiters.Toolkit.Editor.Meshes
             EnsureFolder(folder);
             string path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + Clean(name) + ".asset");
             mesh.name = Path.GetFileNameWithoutExtension(path);
-            AssetDatabase.CreateAsset(mesh, path);
+            CreateNew(path, () => AssetDatabase.CreateAsset(mesh, path));
             AssetDatabase.SaveAssetIfDirty(mesh);
             return mesh;
+        }
+
+        // A body with hundreds of shapes takes seconds to write as YAML. Mixed writes a plain native
+        // Mesh in binary with the usual file ID. Limit the switch to CreateAsset. Later edits, including
+        // Replace, follow the project's setting again. Never save project settings or discard pending edits.
+        internal static void CreateNew(string path, System.Action create)
+        {
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || File.Exists(path))
+            {
+                create();
+                return;
+            }
+
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>();
+            if (settings.Length != 1 || EditorUtility.IsDirty(settings[0]))
+            {
+                create();
+                return;
+            }
+
+            using var serialized = new SerializedObject(settings[0]);
+            var mode = serialized.FindProperty("m_SerializationMode");
+            if (mode != null && mode.editable && mode.intValue == (int)SerializationMode.ForceText)
+            {
+                int? dirty = null;
+                try
+                {
+                    if (TryMixed(serialized, mode))
+                    {
+                        dirty = EditorUtility.GetDirtyCount(settings[0]);
+                        create();
+                        return;
+                    }
+                }
+                finally
+                {
+                    bool changedDuringCreation = dirty.HasValue && EditorUtility.GetDirtyCount(settings[0]) != dirty.Value;
+                    if (EditorSettings.serializationMode != SerializationMode.ForceText)
+                    {
+                        mode.intValue = (int)SerializationMode.ForceText;
+                        serialized.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                    // An import callback might have changed other settings while the file was created.
+                    if (!changedDuringCreation) EditorUtility.ClearDirty(settings[0]);
+                }
+            }
+            create();
+        }
+
+        private static bool TryMixed(SerializedObject settings, SerializedProperty mode)
+        {
+            try
+            {
+                mode.intValue = (int)SerializationMode.Mixed;
+                return settings.ApplyModifiedPropertiesWithoutUndo() && EditorSettings.serializationMode == SerializationMode.Mixed;
+            }
+            catch (System.Exception)
+            {
+                // A Unity version that cannot switch modes still supports a normal text save.
+                return false;
+            }
         }
 
         /// <summary>

@@ -163,6 +163,21 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        [Test]
+        public void FailedMeshCreationRestoresTextMode()
+        {
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            Assert.Throws<InvalidOperationException>(() => MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", () =>
+            {
+                Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
+                throw new InvalidOperationException();
+            }));
+            Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.ForceText));
+            Assert.That(EditorUtility.IsDirty(settings), Is.False);
+        }
+
         // Saving a mesh that is an asset already gives a new asset (a copy) and leaves the first one where it is.
         [Test]
         public void SavingAnAssetMeshMakesACopy()
@@ -172,6 +187,14 @@ namespace Orbiters.Toolkit.Editor.Tests
             try
             {
                 var saved = MeshAssets.Save(mesh, folder, "Body");
+                var path = AssetDatabase.GetAssetPath(saved);
+                Assert.That(AssetDatabase.LoadAllAssetsAtPath(path), Is.EqualTo(new Object[] { saved }));
+                Assert.That(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(saved, out _, out long id), Is.True);
+                Assert.That(id, Is.EqualTo(4300000));
+                var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().FirstOrDefault();
+                if (settings != null && !EditorUtility.IsDirty(settings))
+                    using (var file = System.IO.File.OpenRead(path))
+                        Assert.That(file.ReadByte(), Is.Not.EqualTo((int)'%'));
                 var again = MeshAssets.Save(saved, folder, "Body");
                 Assert.That(again, Is.Not.SameAs(saved));
                 Assert.That(AssetDatabase.GetAssetPath(saved), Is.EqualTo(folder + "/Body.asset"));
