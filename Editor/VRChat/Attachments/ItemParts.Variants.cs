@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
@@ -235,7 +234,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Attachments
 
         public static string Hash(byte[] bytes)
         {
-            using (var sha = SHA256.Create()) return string.Concat(sha.ComputeHash(bytes).Select(b => b.ToString("x2")));
+            using (var sha = Hashing.CreateSha256()) return string.Concat(sha.ComputeHash(bytes).Select(b => b.ToString("x2")));
         }
 
         // ---- Its files ----

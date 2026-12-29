@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -132,7 +131,7 @@ namespace Orbiters.Toolkit.Editor.VRChat.Refit
             }
             finally { CacheLock.Release(); }
             string hash;
-            using (var sha = SHA256.Create())
+            using (var sha = Hashing.CreateSha256())
             using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20))
                 hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
             cancellation.ThrowIfCancellationRequested();

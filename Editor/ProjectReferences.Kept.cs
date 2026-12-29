@@ -143,7 +143,7 @@ namespace Orbiters.Toolkit.Editor
                     long length = payload.Long();
                     if (length < 0 || length != bytes.Length - HeaderBytes - ChecksumBytes) return null;
                     string expected = Hashing.Hex(bytes.Skip(HeaderBytes + (int)length).ToArray());
-                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var sha = Hashing.CreateSha256())
                         if (Hashing.Hex(sha.ComputeHash(bytes, HeaderBytes, (int)length)) != expected) return null;
 
                     var body = new Payload(bytes, HeaderBytes, HeaderBytes + (int)length);
@@ -304,7 +304,7 @@ namespace Orbiters.Toolkit.Editor
                     }
                     var payload = body.Stream.ToArray();
                     byte[] checksum;
-                    using (var sha = System.Security.Cryptography.SHA256.Create()) checksum = sha.ComputeHash(payload);
+                    using (var sha = Hashing.CreateSha256()) checksum = sha.ComputeHash(payload);
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                     {

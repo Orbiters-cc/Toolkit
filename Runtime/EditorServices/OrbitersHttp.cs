@@ -7,7 +7,6 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -543,7 +542,7 @@ namespace Orbiters.Toolkit
                     long total = response.Content.Headers.ContentLength ?? 0;
                     bool encoded = response.Content.Headers.ContentEncoding.Count > 0;
                     if (PastLimit(0, total, encoded, limit)) return TooLarge(result, limit);
-                    using (var sha = SHA256.Create())
+                    using (var sha = Hashing.CreateSha256())
                     using (var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
                     {

@@ -67,6 +67,31 @@ public sealed class SharedHelpersTests
         finally { File.Delete(file); }
     }
 
+    [Test] public void StreamingSha256KeepsOffsetsAndResetsBetweenMessages()
+    {
+        byte[] data = new byte[1024 * 1024 + 73];
+        new System.Random(147).NextBytes(data);
+        using var expected = new SHA256Managed();
+        using var sha = Hashing.CreateSha256();
+        Assert.AreEqual(256, sha.HashSize);
+        CollectionAssert.AreEqual(expected.ComputeHash(Array.Empty<byte>()), sha.ComputeHash(Array.Empty<byte>()));
+        foreach (int length in new[] { 1, 55, 56, 63, 64, 65, data.Length - 8 })
+        {
+            var digest = expected.ComputeHash(data, 7, length);
+            CollectionAssert.AreEqual(digest, sha.ComputeHash(data, 7, length));
+            sha.TransformBlock(data, 0, 123, null, 0);
+            sha.Initialize();
+            int split = length / 2;
+            sha.TransformBlock(data, 7, split, null, 0);
+            sha.TransformFinalBlock(data, 7 + split, length - split);
+            CollectionAssert.AreEqual(digest, sha.Hash);
+        }
+
+        sha.TransformBlock(data, 7, 1, null, 0);
+        sha.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => sha.ComputeHash(data));
+    }
+
     [Test] public void PrefsKeepTheirScopeAndDefault()
     {
         string key = "Orbiters.Tests.Pref." + Guid.NewGuid().ToString("N");
