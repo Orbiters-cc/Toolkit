@@ -1,5 +1,11 @@
 # Orbiters Toolkit
 
+## 0.5.42 — 2026-12-29
+
+- **The hand player's 24 designs are lighter: a quarter fewer triangles (120,587 → 90,412) and 15% less to download, and they look the
+  same.** Only faces hidden inside a design, and empty ones, are gone. An avatar that has designs already keeps its models
+  until its choice changes: apply another design on N4N0's card, then yours again, and upload it.
+
 ## 0.5.41 — 2026-12-29
 
 - **Updating the VRChat SDK no longer leaves a project with script errors because of an old VRCFury.** VRCFury before 1.1435 does not

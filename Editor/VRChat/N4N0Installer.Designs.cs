@@ -37,7 +37,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         private const string DesignsFolder = "Packages/orbiters.toolkit/Editor/VRChat/N4N0 designs/";
         // The files of the designs picked on a card, shared by every N4N0. New meshes get a new folder.
-        internal const string PickedDesignsFolder = "Assets/Orbiters/N4N0/Designs 1";
+        internal const string PickedDesignsFolder = "Assets/Orbiters/N4N0/Designs 2";
         private const string DesignAsset = "Hand player ";
 
         /// <summary>One of the hand player's designs (<c>N4N0 designs/designs.json</c>, in the order an avatar shows them).</summary>
