@@ -154,6 +154,9 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 .ToList();
             if (stranded.Count == 0) return plan;
             var offering = await System.Threading.Tasks.Task.Run(() => VpmRepositoryHistory.Offering(stranded), cancellation);
+            // An older VRCFury does not compile with the SDK the plan brings: where it is listed is known.
+            if (stranded.Contains(InstalledTools.VrcFuryId, StringComparer.OrdinalIgnoreCase) && !offering.ContainsKey(InstalledTools.VrcFuryId))
+                offering[InstalledTools.VrcFuryId] = new List<string> { UndeclaredNeeds.FuryRepository };
             var extra = new List<VpmCandidate>();
             var listings = offering.Values.SelectMany(u => u).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             // Read together, kept in the order of the URLs.

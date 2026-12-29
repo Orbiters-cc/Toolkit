@@ -47,6 +47,32 @@ namespace Orbiters.Toolkit.Editor.Vpm
         Removal = 4,
     }
 
+    /// <summary>
+    /// What some versions of a package need of another without saying so in their package.json. VRCFury calls an SDK method
+    /// the VRChat SDK took back in 3.10.6 and compiles with warnings as errors: with an older VRCFury, no script of the
+    /// project loads any more once the SDK is updated.
+    /// </summary>
+    internal static class UndeclaredNeeds
+    {
+        internal const string AvatarsId = "com.vrchat.avatars";
+        /// <summary>The first VRCFury that compiles with <see cref="SdkItNeeds"/> and later.</summary>
+        internal const string FuryForSdk = "1.1435.0";
+        internal const string SdkItNeeds = "3.10.6";
+        /// <summary>Where VRCFury is listed, for a project whose repositories do not have it.</summary>
+        internal const string FuryRepository = "https://vcc.vrcfury.com/";
+
+        /// <summary>The declared dependencies of a version, with what it needs besides (only of a package the project has).</summary>
+        internal static IReadOnlyDictionary<string, string> With(string id, string version, IReadOnlyDictionary<string, string> declared, Func<string, string> installed)
+        {
+            if (!string.Equals(id, InstalledTools.VrcFuryId, StringComparison.OrdinalIgnoreCase) || version == null ||
+                VpmDependencyPlan.Compare(version, FuryForSdk) >= 0 || installed(AvatarsId) == null) return declared;
+            var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (declared != null) foreach (var pair in declared) all[pair.Key] = pair.Value;
+            if (!all.ContainsKey(AvatarsId)) all[AvatarsId] = "<" + SdkItNeeds;
+            return all;
+        }
+    }
+
     public sealed class VpmPlanStep
     {
         public string Id, DisplayName, From, To, RepositoryUrl, Reason;
@@ -167,9 +193,18 @@ namespace Orbiters.Toolkit.Editor.Vpm
 
             public string Installed(string id) => Ask(installed, id, source.Installed);
             public bool Developed(string id) => Ask(developed, id, source.Developed);
-            public IEnumerable<VpmCandidate> Versions(string id) => Ask(versions, id, i => (source.Versions(i) ?? Enumerable.Empty<VpmCandidate>()).ToList());
+            public IEnumerable<VpmCandidate> Versions(string id) => Ask(versions, id, i => (source.Versions(i) ?? Enumerable.Empty<VpmCandidate>()).Select(Complete).ToList());
+
+            private VpmCandidate Complete(VpmCandidate candidate)
+            {
+                if (candidate == null) return null;
+                var needs = UndeclaredNeeds.With(candidate.Id, candidate.Version, candidate.Dependencies, Installed);
+                return ReferenceEquals(needs, candidate.Dependencies) ? candidate : new VpmCandidate { Id = candidate.Id, Version = candidate.Version,
+                    DisplayName = candidate.DisplayName, RepositoryUrl = candidate.RepositoryUrl, Dependencies = (Dictionary<string, string>)needs };
+            }
+
             public string DisplayName(string id) => Ask(names, id, source.DisplayName);
-            public IReadOnlyDictionary<string, string> InstalledDependencies(string id) => Ask(dependencies, id, source.InstalledDependencies);
+            public IReadOnlyDictionary<string, string> InstalledDependencies(string id) => Ask(dependencies, id, i => UndeclaredNeeds.With(i, Installed(i), source.InstalledDependencies(i), Installed));
             public IEnumerable<string> InstalledPackages() => packages ??= (source.InstalledPackages() ?? Enumerable.Empty<string>()).ToList();
         }
 
@@ -521,7 +556,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
             return ranges[value] = range;
         }
 
-        private static int Compare(string a, string b)
+        internal static int Compare(string a, string b)
         {
             try { return new SemanticVersioning.Version(a, true).CompareTo(new SemanticVersioning.Version(b, true)); }
             catch (Exception) { return string.CompareOrdinal(a, b); }

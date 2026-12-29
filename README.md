@@ -1,5 +1,11 @@
 # Orbiters Toolkit
 
+## 0.5.41 — 2026-12-29
+
+- **Updating the VRChat SDK no longer leaves a project with script errors because of an old VRCFury.** VRCFury before 1.1435 does not
+  compile with VRChat SDK 3.10.6 and later, and says so nowhere. A plan that updates the SDK now updates VRCFury with it, as a step
+  you see before anything changes.
+
 ## 0.5.40 — 2026-12-29
 
 - Issue reports: an error of Unity's own made inside a tool's call says its kind (a shader error with its line and graphics API, a

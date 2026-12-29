@@ -64,6 +64,52 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.Throws<System.InvalidOperationException>(() => VpmReleaseCheck.Validate(catalog.available, needs));
         }
 
+        // ---- VRCFury and the SDK it compiles with ----
+
+        // VRChat SDK 3.10.6 and VRCFury 1.1435.0: checked by compiling 1.1236.0, 1.1434.0 and 1.1491.0 with SDK 3.10.7. VRCFury
+        // declares no SDK version.
+        private static Catalog FuryProject(string fury, string sdk, params string[] offered)
+        {
+            var catalog = new Catalog().Add("com.vrchat.avatars", "3.8.1").Add("com.vrchat.avatars", "3.10.6").Add("com.vrchat.avatars", "3.10.7")
+                .Add("pawlygon", "2.4.1", ("com.vrchat.avatars", ">=3.10.6"));
+            foreach (string version in offered) catalog.Add("com.vrcfury.vrcfury", version);
+            if (sdk != null) catalog.installed["com.vrchat.avatars"] = sdk;
+            if (fury != null) catalog.installed["com.vrcfury.vrcfury"] = fury;
+            return catalog;
+        }
+
+        [Test]
+        public void UpdatingTheSdkUpdatesAVrcFuryThatWouldNotCompileWithIt()
+        {
+            var plan = Approved(FuryProject("1.1236.0", "3.8.1", "1.1236.0", "1.1434.0", "1.1491.0"), ("com.vrchat.avatars", ">=3.10.6 <4.0.0"), ("pawlygon", ">=2.3.0"));
+            Assert.That(plan.CanApply, Is.True);
+            var fury = plan.Changes.Single(s => s.Id == "com.vrcfury.vrcfury");
+            Assert.That(fury.Action, Is.EqualTo(VpmStepAction.Upgrade));
+            Assert.That(fury.To, Is.EqualTo("1.1491.0"));
+            Assert.That(fury.Approval, Is.True, "the person sees it before anything changes");
+            StringAssert.Contains("<3.10.6", fury.Reason);
+            Assert.That(plan.Changes.Single(s => s.Id == "com.vrchat.avatars").To, Is.EqualTo("3.10.7"));
+        }
+
+        [Test]
+        public void AVrcFuryThatCompilesWithTheSdkStaysAsItIs()
+        {
+            var updated = Approved(FuryProject("1.1435.0", "3.8.1", "1.1435.0", "1.1491.0"), ("pawlygon", ">=2.3.0"));
+            Assert.That(updated.Changes.Any(s => s.Id == "com.vrcfury.vrcfury"), Is.False);
+            var older = Approved(FuryProject("1.1236.0", "3.8.1", "1.1236.0", "1.1491.0"), ("com.vrcfury.vrcfury", ">=1.1200.0"));
+            Assert.That(older.NothingToDo, Is.True, "nor does an old one the SDK installed still allows");
+        }
+
+        [Test]
+        public void VrcFuryAskedForInAProjectWithTheNewSdkIsOneThatCompiles()
+        {
+            var broken = Approved(FuryProject("1.1434.0", "3.10.7", "1.1434.0", "1.1491.0"), ("com.vrcfury.vrcfury", ">=1.1434.0 <2.0.0"));
+            var change = broken.Changes.Single();
+            Assert.That((change.Id, change.To), Is.EqualTo(("com.vrcfury.vrcfury", "1.1491.0")), "the SDK is not taken back");
+            var world = Approved(FuryProject(null, null, "1.1434.0"), ("com.vrcfury.vrcfury", ">=1.1434.0"));
+            Assert.That(world.Changes.Single().Id, Is.EqualTo("com.vrcfury.vrcfury"), "a world project gets no Avatars SDK for it");
+        }
+
         // ---- Plans the user approves: the VRChat SDK and the tools pinning it ----
 
         // The N4N0 sample avatar project (VRChat SDK 3.7.5, three tools pinning it below 3.8) and what its VPM
