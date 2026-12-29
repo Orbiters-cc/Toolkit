@@ -314,17 +314,47 @@ namespace Orbiters.Toolkit.Editor
             {
                 RenderTexture.active = render;
                 read.ReadPixels(new Rect(0, 0, render.width, render.height), 0, 0);
-                var pixels = read.GetPixels();
                 // A linear project renders linear values into the preview texture: shown as they are, everything
                 // looks far too dark. Converted to sRGB like the Game view does.
-                if (QualitySettings.activeColorSpace == ColorSpace.Linear && !render.sRGB)
-                    for (int i = 0; i < pixels.Length; i++) pixels[i] = pixels[i].gamma;
-                return pixels;
+                return QualitySettings.activeColorSpace == ColorSpace.Linear && !render.sRGB
+                    ? GammaPixels(read) : read.GetPixels();
             }
             finally
             {
                 RenderTexture.active = previous;
                 Object.DestroyImmediate(read);
+            }
+        }
+
+        // RGB24 gives each channel exactly 256 inputs. Sample Unity's own conversion so even the
+        // rounding of the black and white passes (whose difference determines alpha) stays the same.
+        private static float[] gamma;
+
+        internal static Color[] GammaPixels(Texture2D read)
+        {
+            var table = gamma ??= GammaTable();
+            var rgb = read.GetRawTextureData<byte>();
+            var pixels = new Color[read.width * read.height];
+            for (int i = 0, j = 0; i < pixels.Length; i++, j += 3)
+                pixels[i] = new Color(table[rgb[j]], table[rgb[j + 1]], table[rgb[j + 2]]);
+            return pixels;
+        }
+
+        private static float[] GammaTable()
+        {
+            var ramp = new Texture2D(256, 1, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                var rgb = ramp.GetRawTextureData<byte>();
+                for (int i = 0; i < 256; i++) rgb[3 * i] = (byte)i;
+                var samples = ramp.GetPixels();
+                var table = new float[256];
+                for (int i = 0; i < table.Length; i++) table[i] = samples[i].gamma.r;
+                return table;
+            }
+            finally
+            {
+                Object.DestroyImmediate(ramp);
             }
         }
 

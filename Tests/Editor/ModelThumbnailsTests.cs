@@ -23,6 +23,18 @@ public sealed class ModelThumbnailsTests
         EditorSceneManager.ClosePreviewScene(scene);
     }
 
+    [Test]
+    public void EveryRgb24LevelMatchesTheOriginalGammaConversion()
+    {
+        var read = Own(new Texture2D(256, 1, TextureFormat.RGB24, false));
+        var rgb = read.GetRawTextureData<byte>();
+        for (int i = 0; i < rgb.Length; i++) rgb[i] = (byte)(i % 256);
+        var original = read.GetPixels();
+        var converted = ModelThumbnails.GammaPixels(read);
+        for (int i = 0; i < original.Length; i++)
+            Assert.That(converted[i].Equals(original[i].gamma), Is.True, "Pixel " + i);
+    }
+
     // An avatar's root pictured whole: a ball moved by its blendshapes only (N4N0's: a mesh 1 m across on an object scaled to
     // 5 cm) stays 5 cm beside the body, instead of a 1 m ball hiding it.
     [Test]
