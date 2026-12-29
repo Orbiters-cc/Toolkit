@@ -189,6 +189,8 @@ Shader "Orbiters/N4N0 Text"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            // For PC avatars: the overlapping cells below are Direct3D 11 alone, and any other platform would log an error.
+            #pragma only_renderers d3d11
             #include "UnityCG.cginc"
 
             sampler2D _MainTex;

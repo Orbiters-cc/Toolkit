@@ -330,6 +330,29 @@ public class HandScreenTests
     /// would tie it, run by its controller like an avatar in VRChat: on its owner, or on a guest who only gets the synced
     /// bools.
     /// </summary>
+    // A prop's shader is copied again when only its material went missing: the one already there is kept, not imported again.
+    [Test]
+    public void AShaderAlreadyInTheProjectIsKeptUnlessItChanged()
+    {
+        const string template = "Packages/orbiters.toolkit/Editor/VRChat/N4N0PlayerSpill.shader.txt";
+        var folder = "Assets/__OrbitersHandScreenTest-" + Guid.NewGuid().ToString("N");
+        AssetDatabase.CreateFolder("Assets", folder.Substring("Assets/".Length));
+        try
+        {
+            string path = folder + "/Copied.shader";
+            var first = HeldPropRig.CopyShader(template, path);
+            Assert.False(ShaderUtil.ShaderHasError(first), "it compiles");
+            var written = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            System.IO.File.SetLastWriteTimeUtc(path, written);
+            Assert.AreSame(first, HeldPropRig.CopyShader(template, path));
+            Assert.AreEqual(written, System.IO.File.GetLastWriteTimeUtc(path), "not written again");
+            System.IO.File.WriteAllText(path, "Shader \"Orbiters/Older\" { SubShader { Pass { } } }");
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            Assert.AreEqual("Orbiters/N4N0 Video Spill", HeldPropRig.CopyShader(template, path).name, "an older one is replaced");
+        }
+        finally { AssetDatabase.DeleteAsset(folder); }
+    }
+
     private sealed class Rig
     {
         public readonly GameObject Root;

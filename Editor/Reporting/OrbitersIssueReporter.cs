@@ -410,10 +410,11 @@ namespace Orbiters.Toolkit.Editor
 
         /// <summary>
         /// What stands for Unity's own message made inside one of this tool's calls (<see cref="IssueStackTrace.FromUnity"/>),
-        /// in the trail and in a report: its level and the tool's method that called Unity, never Unity's words, e.g.
+        /// in the trail and in a report: its level, the tool's method that called Unity and what kind of thing the message is
+        /// about where that is known (<see cref="IssueStackTrace.Kind"/>), never Unity's words, e.g.
         /// "Unity's own warning during Orbiters.MyAvatar.Editor.Optimization.OptimizationEstimate:Kept (its text is not sent)".
         /// </summary>
-        internal string UnitysOwn(string stack, LogType type)
+        internal string UnitysOwn(string message, string stack, LogType type)
         {
             string method = null;
             foreach (string frame in IssueStackTrace.Frames(stack))
@@ -427,7 +428,8 @@ namespace Orbiters.Toolkit.Editor
             }
 
             string level = type == LogType.Error || type == LogType.Assert ? "error" : type == LogType.Warning ? "warning" : "message";
-            return "Unity's own " + level + " during " + (method ?? ToolName + "'s call") + " (its text is not sent)";
+            string kind = IssueStackTrace.Kind(message);
+            return "Unity's own " + level + " during " + (method ?? ToolName + "'s call") + " (" + (kind != null ? kind + "; " : string.Empty) + "its text is not sent)";
         }
 
         /// <summary>1 Info, 2 Warning, 3 Error and Assert, 4 Exception.</summary>
@@ -1005,7 +1007,7 @@ namespace Orbiters.Toolkit.Editor
             // itself stay reports (TrailOnly).
             if (IssueStackTrace.FromUnity(stack, type == LogType.Exception))
             {
-                string standIn = owner.UnitysOwn(stack, type);
+                string standIn = owner.UnitysOwn(message, stack, type);
                 if (OrbitersIssueReporter.TrailOnly(message, stack, type))
                 {
                     owner.Note(standIn, type, now);

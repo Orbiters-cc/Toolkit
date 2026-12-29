@@ -256,6 +256,10 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.False(myAvatar.IsOwnLog(missing, fullNative, LogType.Error), "Unity's check of the person's transition parameters.");
             Assert.True(myAvatar.IsOwnLog(condition, logged, LogType.Error), "The same words logged by the tool itself stay its report.");
             Assert.True(myAvatar.IsOwnLog(compressor, animatorValidation, LogType.Error), "Unity's error about the call stays the tool's report.");
+            // Importing a shader of the tool's, Unity repeats the errors of the shaders already broken in the project (My Avatar 0.11.17).
+            Assert.False(myAvatar.IsOwnLog("Shader error in 'Hidden/Locked/.poiyomi/Skin': syntax error at line 3 (on d3d11)", animatorValidation, LogType.Error), "Someone else's shader.");
+            Assert.True(myAvatar.IsOwnLog("Shader error in 'Orbiters/N4N0 Video Spill': syntax error at line 3 (on d3d11)", animatorValidation, LogType.Error), "Orbiters' own.");
+            Assert.True(myAvatar.IsOwnLog("Shader error in 'Hidden/Orbiters/CaptureKit': syntax error at line 3", animatorValidation, LogType.Error), "Orbiters' own, hidden.");
             Assert.True(myAvatar.IsOwnLog(animatorValidation, LogType.Error), "Without the message, Unity's error stays a report.");
             Assert.AreSame(myAvatar, IssueReporting.OwnerOf(new[] { myAvatar }, animatorValidation, LogType.Error), "Still the tool's trail.");
 
@@ -572,6 +576,29 @@ namespace Orbiters.Toolkit.Editor.Tests
             var unitysError = sent.Find(r => r.Payload.message.StartsWith("Unity's own error", StringComparison.Ordinal));
             Assert.NotNull(unitysError, "Unity's error about the call is still the tool's report, without Unity's words.");
             StringAssert.Contains("Orbiters.TestTool.Optimization.Estimate:Kept", unitysError.Payload.stackTrace, "with the tool's stack trace");
+        }
+
+        // Production report (My Avatar 0.11.17): "Unity's own error during … (its text is not sent)" for a shader copied into the
+        // project said nothing to look for. Its kind goes with it, in words of the Toolkit's alone.
+        [Test]
+        public void UnitysErrorSaysItsKindNotItsWords()
+        {
+            string Said(string message) => Reporter(new List<Sent>()).UnitysOwn(message,
+                "UnityEngine.StackTraceUtility:ExtractStackTrace ()\nOrbiters.TestTool.Props:Copy (string) (at ./Packages/orbiters.testtool/Props.cs:12)", LogType.Error);
+            const string start = "Unity's own error during Orbiters.TestTool.Props:Copy (";
+            foreach (var (message, kind) in new[]
+            {
+                ("Shader error in 'Private/Fur': undeclared identifier 'secret' at line 12 (on d3d11)\n\nCompiling Vertex program", "a shader error, line 12, d3d11; "),
+                ("Shader error in 'Private/Fur': syntax error at Assets/Jane/Secret.cginc(7) (on gles3)", "a shader error, line 7, gles3; "),
+                ("Shader error in 'Private/Fur': Couldn't open include file 'Secret.cginc'. at line 9", "a shader error, an include file not found, line 9; "),
+                ("Shader error in 'Private/Fur': Parse error: secret", "a shader error; "),
+                ("Access to the path 'C:/Users/Jane/Secret.shader' is denied.", "a file it could not reach; "),
+                ("The .meta file Assets/Jane/Secret.shader.meta does not have a valid GUID", "a .meta file; "),
+                ("Asset import failed, 'Assets/Jane/Secret.shader'", "an import; "),
+                ("Something about Jane's Secret", ""),
+                (null, ""),
+            })
+                Assert.AreEqual(start + kind + "its text is not sent)", Said(message), message);
         }
 
         // ---- Trail and events -------------------------------------------------------------------------------------------

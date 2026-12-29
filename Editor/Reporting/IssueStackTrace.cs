@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace Orbiters.Toolkit.Editor
 {
@@ -153,11 +154,24 @@ namespace Orbiters.Toolkit.Editor
         /// animator controller naming a parameter it lacks ("BlendTree … uses parameter … which does not exist", another
         /// tool's face tracking template) or a transition whose condition does not suit its parameter's type ("Controller
         /// '…': Transition '…' … which is not compatible with condition type"). Unity's other errors inside a tool's call ("Compressed TextureFormat … requires a
-        /// texture size that is a multiple of 4") mean the call was wrong and stay the tool's reports.
+        /// texture size that is a multiple of 4") mean the call was wrong and stay the tool's reports. A shader of anyone
+        /// else's that does not compile is the person's asset too: importing any shader makes Unity repeat the errors of those
+        /// already broken in the project.
         /// </summary>
         internal static bool AboutTheAsset(string message)
         {
             string text = message ?? string.Empty;
+            const string shaderError = "Shader error in '";
+            if (text.StartsWith(shaderError, StringComparison.Ordinal))
+            {
+                foreach (string own in OwnShaders)
+                {
+                    if (string.CompareOrdinal(text, shaderError.Length, own, 0, own.Length) == 0) return false;
+                }
+
+                return true;
+            }
+
             if (text.StartsWith("BlendTree \"", StringComparison.Ordinal) && text.IndexOf("which does not exist", StringComparison.Ordinal) >= 0)
             {
                 return true;
@@ -168,6 +182,43 @@ namespace Orbiters.Toolkit.Editor
             return text.StartsWith("Controller '", StringComparison.Ordinal) && text.IndexOf("': Transition '", StringComparison.Ordinal) >= 0 &&
                    text.IndexOf("' uses parameter '", StringComparison.Ordinal) >= 0;
         }
+
+        // What the names of Orbiters' own shaders begin with.
+        private static readonly string[] OwnShaders = { "Orbiters/", "Hidden/Orbiters/", "MCB/", "Hidden/MCB/" };
+
+        // "Shader error in 'Name': undeclared identifier 'x' at line 12 (on d3d11)", or with a file: "at Assets/….cginc(12) (on gles3)".
+        private static readonly Regex ShaderError = new Regex(@"^Shader error in '", RegexOptions.CultureInvariant);
+        private static readonly Regex ShaderLine = new Regex(@"(?: at line |\()(\d{1,6})\)?(?= \(on |\s*$)", RegexOptions.CultureInvariant);
+        private static readonly Regex ShaderApi = new Regex(@"\(on ([A-Za-z0-9_]{1,16})\)", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// What kind of thing Unity's own message is about, in words of ours alone: a shader that did not compile (with its
+        /// line and graphics API), a file it could not reach, an asset's .meta file, an import. Null for any other. Never a
+        /// word of the message itself, which names the person's assets and folders.
+        /// </summary>
+        internal static string Kind(string message)
+        {
+            string text = message ?? string.Empty;
+            int end = text.IndexOf('\n');
+            if (end >= 0) text = text.Substring(0, end);
+            text = text.TrimEnd();
+            if (ShaderError.IsMatch(text))
+            {
+                var line = ShaderLine.Match(text);
+                var api = ShaderApi.Match(text);
+                return "a shader error" + (Has(text, "open include file") ? ", an include file not found" : string.Empty) +
+                       (line.Success ? ", line " + line.Groups[1].Value : string.Empty) + (api.Success ? ", " + api.Groups[1].Value : string.Empty);
+            }
+
+            if (Has(text, "shader compiler") || Has(text, "UnityShaderCompiler")) return "Unity's shader compiler";
+            if (Has(text, "access to the path") || Has(text, "access is denied") || Has(text, "permission denied") || Has(text, "being used by another process") ||
+                Has(text, "sharing violation") || Has(text, "read-only") || Has(text, "read only") || Has(text, "disk is full") || Has(text, "not enough space") ||
+                Has(text, "cannot find the path") || Has(text, "opening file")) return "a file it could not reach";
+            if (Has(text, ".meta") || Has(text, "GUID")) return "a .meta file";
+            return Has(text, "import") ? "an import" : null;
+        }
+
+        private static bool Has(string text, string words) => text.IndexOf(words, StringComparison.OrdinalIgnoreCase) >= 0;
 
         private static bool StartsWithAny(string frame, string[] prefixes)
         {

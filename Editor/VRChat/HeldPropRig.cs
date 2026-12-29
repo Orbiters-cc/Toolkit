@@ -663,15 +663,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>
         /// Writes the Toolkit's shader <paramref name="template"/> (a .shader.txt) to <paramref name="path"/> in a prop's
         /// folder, so the published package holds the shader itself rather than a Toolkit file another project knows by
-        /// another GUID.
+        /// another GUID. One already there with the same text and no error is kept as it is, not imported again.
         /// </summary>
         internal static Shader CopyShader(string template, string path)
         {
             var text = AssetDatabase.LoadAssetAtPath<TextAsset>(template);
             if (text == null) throw new InvalidOperationException("Missing " + template + ": reinstall Orbiters Toolkit.");
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            if (shader != null && !ShaderUtil.ShaderHasError(shader) && System.IO.File.Exists(path) && System.IO.File.ReadAllText(path) == text.text) return shader;
             System.IO.File.WriteAllText(path, text.text);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
             if (shader == null) throw new InvalidOperationException("Unity did not import " + path + ".");
             return shader;
         }

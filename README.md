@@ -1,5 +1,13 @@
 # Orbiters Toolkit
 
+## 0.5.40 — 2026-12-29
+
+- Issue reports: an error of Unity's own made inside a tool's call says its kind (a shader error with its line and graphics API, a
+  file it could not reach, an import), still never Unity's words. One about a shader made by someone else is no report: importing
+  any shader makes Unity repeat the errors of those already broken in the project.
+- A prop's shader already in the project with the same text is kept, not imported again.
+- N4N0's text shader asks for Direct3D 11 alone: a project set to Android no longer logs errors for it (from the next N4N0).
+
 ## 0.5.39 — 2026-12-28
 
 - **Renaming or moving an animated bone no longer freezes Unity for half a second.** What other avatars share is read ahead, a few
