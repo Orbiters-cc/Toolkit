@@ -54,7 +54,9 @@ namespace Orbiters.Toolkit.Editor.Vpm
     /// </summary>
     internal static class UndeclaredNeeds
     {
+        // Ids written here: ci/ReleaseCheck~ compiles this file without the rest of the Toolkit.
         internal const string AvatarsId = "com.vrchat.avatars";
+        internal const string FuryId = "com.vrcfury.vrcfury";
         /// <summary>The first VRCFury that compiles with <see cref="SdkItNeeds"/> and later.</summary>
         internal const string FuryForSdk = "1.1435.0";
         internal const string SdkItNeeds = "3.10.6";
@@ -64,7 +66,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
         /// <summary>The declared dependencies of a version, with what it needs besides (only of a package the project has).</summary>
         internal static IReadOnlyDictionary<string, string> With(string id, string version, IReadOnlyDictionary<string, string> declared, Func<string, string> installed)
         {
-            if (!string.Equals(id, InstalledTools.VrcFuryId, StringComparison.OrdinalIgnoreCase) || version == null ||
+            if (!string.Equals(id, FuryId, StringComparison.OrdinalIgnoreCase) || version == null ||
                 VpmDependencyPlan.Compare(version, FuryForSdk) >= 0 || installed(AvatarsId) == null) return declared;
             var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (declared != null) foreach (var pair in declared) all[pair.Key] = pair.Value;
