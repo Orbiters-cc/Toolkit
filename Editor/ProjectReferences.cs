@@ -287,9 +287,69 @@ namespace Orbiters.Toolkit.Editor
                 if (usedBy.TryGetValue(guid, out var users)) users.Remove(path);
         }
 
+        // A move or a deletion changes the paths an asset uses without changing its dependency hash. Only the assets using
+        // one of the old paths are read again: reading all again (large scenes and prefabs) at each unrelated deletion
+        // held up the editor.
+        private static void ForgetUsersOf(string[] deleted, string[] movedFrom)
+        {
+            if (Direct.Count == 0) return;
+            var gone = new HashSet<string>(deleted, StringComparer.OrdinalIgnoreCase);
+            gone.UnionWith(movedFrom);
+            foreach (string asset in Direct.Where(d => gone.Contains(d.Key) || d.Value.Dependencies.Any(gone.Contains)).Select(d => d.Key).ToList()) Direct.Remove(asset);
+        }
+
+        // GetDependencies omits missing targets. Their return can leave the user's hash unchanged.
+        // Track the last read before each disappearance, so a restoration affects only answers read
+        // while the target was missing. A target already missing when the scripts loaded is unknown:
+        // finding those would require reading the source files separately from Unity's dependencies.
+        private static readonly Dictionary<string, long> MissingPaths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, long> MissingGuids = new Dictionary<string, long>(StringComparer.Ordinal);
+
+        private static void UpdateDirect(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+        {
+            if (deleted.Length != 0 || movedFrom.Length != 0) ForgetUsersOf(deleted, movedFrom);
+            foreach (string path in deleted)
+            {
+                MissingPaths[path] = DirectReads;
+                string guid = AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.IncludeRecentlyDeletedAssets);
+                if (!string.IsNullOrEmpty(guid)) MissingGuids[guid] = DirectReads;
+            }
+            // A move leaves the GUID present at the destination. Only its old path disappears.
+            foreach (string path in movedFrom) MissingPaths[path] = DirectReads;
+
+            long since = long.MaxValue;
+            void Returned(string path)
+            {
+                if (MissingPaths.Remove(path, out long read)) since = Math.Min(since, read);
+                if (MissingGuids.Count == 0) return;
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                if (!string.IsNullOrEmpty(guid) && MissingGuids.Remove(guid, out read)) since = Math.Min(since, read);
+            }
+            if (MissingPaths.Count != 0 || MissingGuids.Count != 0)
+            {
+                var destinations = moved.Length == 0 ? null : new HashSet<string>(moved, StringComparer.OrdinalIgnoreCase);
+                foreach (string path in moved) Returned(path);
+                foreach (string path in imported)
+                    if (destinations == null || !destinations.Contains(path)) Returned(path);
+            }
+            if (since < DirectReads)
+                foreach (string asset in Direct.Where(d => d.Value.Read > since).Select(d => d.Key).ToList()) Direct.Remove(asset);
+            if (since != long.MaxValue || deleted.Length != 0 || moved.Length != 0) PathsChanged();
+        }
+
+        // The lists of paths and the walk in progress go with a move, a deletion or a file that is back.
+        private static void PathsChanged()
+        {
+            Listed.Clear();
+            readWhole = default;
+            ahead = null;
+        }
+
         // Each asset's direct dependencies, read again only when the asset or what it uses changed, which is looked at only
         // once Unity's own count of import changes moved.
-        private static readonly Dictionary<string, (uint Version, UnityEngine.Hash128 Hash, string[] Dependencies)> Direct = new Dictionary<string, (uint, UnityEngine.Hash128, string[])>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, (uint Version, UnityEngine.Hash128 Hash, string[] Dependencies, long Read)> Direct = new Dictionary<string, (uint, UnityEngine.Hash128, string[], long)>(StringComparer.OrdinalIgnoreCase);
+
+        internal static long DirectReads { get; private set; }
 
         private static string[] DirectOf(string asset)
         {
@@ -297,9 +357,13 @@ namespace Orbiters.Toolkit.Editor
             bool known = Direct.TryGetValue(asset, out var kept);
             if (known && kept.Version == version) return kept.Dependencies;
             var hash = AssetDatabase.GetAssetDependencyHash(asset);
-            var dependencies = known && kept.Hash == hash ? kept.Dependencies : AssetDatabase.GetDependencies(asset, false);
-            Direct[asset] = (version, hash, dependencies);
-            return dependencies;
+            // Rechecking the hash does not tell us whether a missing reference has returned.
+            // Keep the number of the actual read, including across unrelated imports.
+            if (!known || kept.Hash != hash)
+                kept = (version, hash, AssetDatabase.GetDependencies(asset, false), ++DirectReads);
+            else kept.Version = version;
+            Direct[asset] = kept;
+            return kept.Dependencies;
         }
 
         // The assets under Assets/ the filters find, looked up again once something was imported.

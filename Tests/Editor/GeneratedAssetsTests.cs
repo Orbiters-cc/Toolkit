@@ -38,6 +38,78 @@ public sealed class GeneratedAssetsTests
         if (folder.StartsWith("Assets/OrbitersGeneratedTest-", StringComparison.Ordinal) && AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
     }
 
+    [Test]
+    public void NewUnrelatedAssetsKeepDirectDependencies()
+    {
+        string existing = folder + "/Existing.asset";
+        AssetDatabase.CreateAsset(new Mesh(), existing);
+        AssetDatabase.SaveAssets();
+        var paths = new[] { existing };
+        ProjectReferences.Used(paths);
+        long reads = ProjectReferences.DirectReads;
+        AssetDatabase.CreateAsset(new Mesh(), folder + "/Another.asset");
+        ProjectReferences.Used(paths);
+        Assert.AreEqual(reads, ProjectReferences.DirectReads);
+    }
+
+    [Test]
+    public void DirectDependenciesFollowRenamesMovesDeletionAndRestoration()
+    {
+        string owner = folder + "/Owner.asset";
+        string original = folder + "/Old.asset";
+        string renamed = folder + "/Renamed.asset";
+        string moved = folder + "/Sub/Renamed.asset";
+        AssetDatabase.CreateFolder(folder, "Sub");
+        var mesh = new Mesh();
+        AssetDatabase.CreateAsset(mesh, original);
+        var reference = ScriptableObject.CreateInstance<BinaryReferencesFixture>();
+        reference.used = mesh;
+        AssetDatabase.CreateAsset(reference, owner);
+        AssetDatabase.SaveAssets();
+
+        void Check(string current)
+        {
+            var used = ProjectReferences.Used(new[] { owner });
+            CollectionAssert.AreEquivalent(AssetDatabase.GetDependencies(owner, true), used);
+            if (current != null) CollectionAssert.Contains(used, current);
+            foreach (string path in new[] { original, renamed, moved, folder + "/Elsewhere/Renamed.asset" })
+                if (path != current) CollectionAssert.DoesNotContain(used, path);
+        }
+
+        Check(original);
+        Assert.IsEmpty(AssetDatabase.RenameAsset(original, "Renamed"));
+        Check(renamed);
+        Assert.IsEmpty(AssetDatabase.MoveAsset(renamed, moved));
+        Check(moved);
+        byte[] bytes = File.ReadAllBytes(moved);
+        byte[] meta = File.ReadAllBytes(moved + ".meta");
+        Assert.IsTrue(AssetDatabase.DeleteAsset(moved));
+        Check(null);
+        File.WriteAllBytes(moved, bytes);
+        File.WriteAllBytes(moved + ".meta", meta);
+        AssetDatabase.ImportAsset(moved, ImportAssetOptions.ForceSynchronousImport);
+        Check(moved);
+        // With its whole folder: only the folder is named in the call.
+        string elsewhere = folder + "/Elsewhere";
+        Assert.IsEmpty(AssetDatabase.MoveAsset(folder + "/Sub", elsewhere));
+        Check(elsewhere + "/Renamed.asset");
+        string untouched = folder + "/Untouched.asset";
+        AssetDatabase.CreateAsset(new Mesh(), untouched);
+        ProjectReferences.Used(new[] { untouched });
+        Assert.IsTrue(AssetDatabase.DeleteAsset(elsewhere));
+        Check(null);
+
+        // Only its GUID comes back. Reads from before the deletion still stand.
+        string restored = folder + "/Restored.asset";
+        File.WriteAllBytes(restored, bytes);
+        File.WriteAllBytes(restored + ".meta", meta);
+        AssetDatabase.ImportAsset(restored, ImportAssetOptions.ForceSynchronousImport);
+        Check(restored);
+        long reads = ProjectReferences.DirectReads;
+        ProjectReferences.Used(new[] { untouched });
+        Assert.AreEqual(reads, ProjectReferences.DirectReads);
+    }
+
     // A sweep reads every asset of the project: give it time.
     private static IEnumerator Wait(Task task)
     {
