@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Orbiters.Toolkit.Editor.Meshes;
@@ -139,6 +140,76 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        // A second commit may update the base and keep every original frame. A same-count external edit
+        // or a new shape reusing a deleted one's name must still replace all of its data.
+        [Test]
+        public void KeepingShapesRequiresEveryFrameAndTheSameLayout()
+        {
+            var a = new Mesh { vertices = new[] { Vector3.zero, Vector3.up, Vector3.right, Vector3.forward }, triangles = new[] { 0, 1, 2 } };
+            var b = Object.Instantiate(a);
+            try
+            {
+                void Frames(Mesh m, string change = null)
+                {
+                    m.ClearBlendShapes();
+                    var v = new[] { Vector3.right, Vector3.zero, Vector3.zero, Vector3.zero };
+                    var n = new[] { Vector3.up, Vector3.zero, Vector3.zero, Vector3.zero };
+                    var t = new[] { Vector3.forward, Vector3.zero, Vector3.zero, Vector3.zero };
+                    string name = change == "name" ? "Other" : "Wide";
+                    m.AddBlendShapeFrame(name, 50, v, n, t);
+                    if (change == "position") v[3] = Vector3.left;
+                    if (change == "normal") n[3] = Vector3.left;
+                    if (change == "tangent") t[3] = Vector3.left;
+                    m.AddBlendShapeFrame(name, change == "weight" ? 90 : 100, v, n, t);
+                }
+                Frames(a);
+                b.vertices = new[] { Vector3.one, Vector3.up, Vector3.right, Vector3.forward };
+                Frames(b);
+                Assert.IsTrue(MeshAssets.CanKeepShapes(a, b));
+                foreach (string change in new[] { "position", "normal", "tangent", "weight", "name" })
+                {
+                    Frames(b, change);
+                    Assert.IsFalse(MeshAssets.CanKeepShapes(a, b), "Changed frame data " + change);
+                }
+                Frames(b);
+                b.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0, true, 1);
+                Assert.IsFalse(MeshAssets.CanKeepShapes(a, b));
+                b.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0);
+                Assert.IsTrue(MeshAssets.CanKeepShapes(a, b));
+                a.uv = new Vector2[4];
+                b.SetUVs(0, new Vector3[4]);
+                Assert.IsFalse(MeshAssets.CanKeepShapes(a, b));
+            }
+            finally
+            {
+                Object.DestroyImmediate(a);
+                Object.DestroyImmediate(b);
+            }
+        }
+
+        // Skipping Clear without resetting the submesh count leaves the old submesh
+        // bounds in place. Undo and redo do a full replacement and must give exactly the same mesh.
+        [Test]
+        public void KeepingFramesCopiesTheBaseAsAFullReplacementWould()
+        {
+            using var folder = new MeshSaveFolder();
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.up, Vector3.right }, triangles = new[] { 0, 1, 2 } };
+            var full = MeshAssets.Save(Object.Instantiate(mesh), folder.Folder, "Full");
+            var deltas = new[] { Vector3.forward, Vector3.zero, Vector3.zero };
+            mesh.AddBlendShapeFrame("Wide", 100, deltas, null, null);
+            var kept = MeshAssets.Save(mesh, folder.Folder, "Kept");
+            var edited = Object.Instantiate(kept);
+            edited.vertices = new[] { Vector3.one, Vector3.up, Vector3.right };
+            MeshAssets.Replace(Object.Instantiate(edited), full);
+            MeshAssets.Replace(edited, kept);
+            Assert.AreEqual(full.GetSubMesh(0).bounds, kept.GetSubMesh(0).bounds);
+            Assert.AreEqual(full.bounds, kept.bounds);
+            CollectionAssert.AreEqual(full.vertices, kept.vertices);
+            var actual = new Vector3[3];
+            kept.GetBlendShapeFrameVertices(0, 0, actual, null, null);
+            CollectionAssert.AreEqual(deltas, actual);
+        }
+
         // A part drawn through a base vertex keeps it, its indices as stored (a 16-bit mesh reaches vertices past 65535 so).
         [Test]
         public void ReplacingKeepsBaseVertices()
@@ -163,6 +234,121 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        // A private Git root keeps the project's attributes out of these tests. Passing the provider
+        // state to the save call leaves the project's version control settings alone.
+        private sealed class MeshSaveFolder : IDisposable
+        {
+            public readonly string Folder = "Assets/ToolkitMeshSave-" + Guid.NewGuid().ToString("N");
+            public string Asset => Folder + "/Body.asset";
+
+            public MeshSaveFolder()
+            {
+                MeshAssets.EnsureFolder(Folder);
+                Directory.CreateDirectory(Folder + "/.git");
+            }
+
+            public void Dispose()
+            {
+                Directory.Delete(Folder + "/.git");
+                File.Delete(Folder + "/.gitattributes");
+                AssetDatabase.DeleteAsset(Folder);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void NewMeshesStayTextWhenVersionControlMayRewriteThem(bool gitText, bool provider)
+        {
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            using var folder = new MeshSaveFolder();
+            if (gitText) File.WriteAllText(folder.Folder + "/.gitattributes", "*.asset text");
+            var saved = MeshAssets.Save(new Mesh(), folder.Folder, "Body", provider);
+            using var file = File.OpenRead(AssetDatabase.GetAssetPath(saved));
+            Assert.That(file.Length, Is.GreaterThan(0));
+            Assert.That(file.ReadByte() == '%', Is.EqualTo(gitText || provider));
+        }
+
+        [Test]
+        public void FailedMeshCreationRestoresTextMode()
+        {
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            using var folder = new MeshSaveFolder();
+            Assert.Throws<InvalidOperationException>(() => MeshAssets.CreateNew(folder.Asset, false, () =>
+            {
+                Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
+                throw new InvalidOperationException();
+            }));
+            Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.ForceText));
+            Assert.That(EditorUtility.IsDirty(settings), Is.False);
+        }
+
+        // An import callback of another tool may save the project while the mesh is written: Mixed must not stay in its settings.
+        [Test]
+        public void SavingTheProjectDuringMeshCreationKeepsForceTextOnDisk()
+        {
+            const string file = "ProjectSettings/EditorSettings.asset";
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            using var folder = new MeshSaveFolder();
+            string before = File.ReadAllText(file), space = EditorSettings.projectGenerationRootNamespace;
+            try
+            {
+                MeshAssets.CreateNew(folder.Asset, false, () =>
+                {
+                    Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
+                    AssetDatabase.SaveAssets();
+                });
+                Assert.That(File.ReadAllText(file), Is.EqualTo(before));
+                Assert.That(EditorUtility.IsDirty(settings), Is.False);
+
+                // The callback's own setting is kept, without the mode.
+                MeshAssets.CreateNew(folder.Asset, false, () =>
+                {
+                    Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
+                    EditorSettings.projectGenerationRootNamespace = "MeshSave";
+                    EditorUtility.SetDirty(settings);
+                    AssetDatabase.SaveAssets();
+                });
+                string after = File.ReadAllText(file);
+                Assert.That(after, Does.Contain("m_SerializationMode: 2"));
+                Assert.That(after, Does.Contain("MeshSave"));
+            }
+            finally
+            {
+                EditorSettings.projectGenerationRootNamespace = space;
+                EditorUtility.SetDirty(settings);
+                AssetDatabase.SaveAssets();
+            }
+        }
+
+        // Git drops bytes of a binary asset at a commit when a rule calls every asset text: those projects keep YAML meshes.
+        [TestCase("*.asset merge=unityyamlmerge eol=lf", true)]
+        [TestCase("*.cs text\n*.asset text", true)]
+        [TestCase("[attr]unity-yaml text merge=unityyamlmerge\n*.asset unity-yaml", true)]
+        [TestCase("/Assets/**/*.[aA]sset eol=crlf", true)]
+        [TestCase("*.asset -text merge=unityyamlmerge", false)]
+        [TestCase("*.asset filter=lfs diff=lfs merge=lfs -text", false)]
+        [TestCase("* text=auto eol=lf\n*.cs text eol=lf\n# *.asset text", false)]
+        [TestCase("*LightingData.asset text", false)]
+        public void GitRulesThatWouldDamageABinaryMeshAreSeen(string rules, bool damaging)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "GitRules-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, ".git"));
+                Directory.CreateDirectory(Path.Combine(root, "Assets", "Meshes"));
+                File.WriteAllText(Path.Combine(root, ".gitattributes"), rules);
+                Assert.That(GitLineEndings.MayRewrite(Path.Combine(root, "Assets", "Meshes", "Body.asset")), Is.EqualTo(damaging));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         // Saving a mesh that is an asset already gives a new asset (a copy) and leaves the first one where it is.
         [Test]
         public void SavingAnAssetMeshMakesACopy()
@@ -172,6 +358,10 @@ namespace Orbiters.Toolkit.Editor.Tests
             try
             {
                 var saved = MeshAssets.Save(mesh, folder, "Body");
+                var path = AssetDatabase.GetAssetPath(saved);
+                Assert.That(AssetDatabase.LoadAllAssetsAtPath(path), Is.EqualTo(new Object[] { saved }));
+                Assert.That(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(saved, out _, out long id), Is.True);
+                Assert.That(id, Is.EqualTo(4300000));
                 var again = MeshAssets.Save(saved, folder, "Body");
                 Assert.That(again, Is.Not.SameAs(saved));
                 Assert.That(AssetDatabase.GetAssetPath(saved), Is.EqualTo(folder + "/Body.asset"));
