@@ -39,6 +39,20 @@ public sealed class GeneratedAssetsTests
     }
 
     [Test]
+    public void NewUnrelatedAssetsKeepDirectDependencies()
+    {
+        string existing = folder + "/Existing.asset";
+        AssetDatabase.CreateAsset(new Mesh(), existing);
+        AssetDatabase.SaveAssets();
+        var paths = new[] { existing };
+        ProjectReferences.Used(paths);
+        long reads = ProjectReferences.DirectReads;
+        AssetDatabase.CreateAsset(new Mesh(), folder + "/Another.asset");
+        ProjectReferences.Used(paths);
+        Assert.AreEqual(reads, ProjectReferences.DirectReads);
+    }
+
+    [Test]
     public void DirectDependenciesFollowRenamesMovesDeletionAndRestoration()
     {
         string owner = folder + "/Owner.asset";
@@ -79,8 +93,21 @@ public sealed class GeneratedAssetsTests
         string elsewhere = folder + "/Elsewhere";
         Assert.IsEmpty(AssetDatabase.MoveAsset(folder + "/Sub", elsewhere));
         Check(elsewhere + "/Renamed.asset");
+        string untouched = folder + "/Untouched.asset";
+        AssetDatabase.CreateAsset(new Mesh(), untouched);
+        ProjectReferences.Used(new[] { untouched });
         Assert.IsTrue(AssetDatabase.DeleteAsset(elsewhere));
         Check(null);
+
+        // Only its GUID comes back. Reads from before the deletion still stand.
+        string restored = folder + "/Restored.asset";
+        File.WriteAllBytes(restored, bytes);
+        File.WriteAllBytes(restored + ".meta", meta);
+        AssetDatabase.ImportAsset(restored, ImportAssetOptions.ForceSynchronousImport);
+        Check(restored);
+        long reads = ProjectReferences.DirectReads;
+        ProjectReferences.Used(new[] { untouched });
+        Assert.AreEqual(reads, ProjectReferences.DirectReads);
     }
 
     // A sweep reads every asset of the project: give it time.
