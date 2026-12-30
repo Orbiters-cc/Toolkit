@@ -18,8 +18,8 @@ namespace Orbiters.Toolkit.Editor
         public string ToolName;
 
         /// <summary>
-        /// The start of its EditorPrefs keys: "MyAvatar" keeps "MyAvatar_ShareIssueLogs", "MyAvatar_MinIssueSeverity" and
-        /// "MyAvatar_DiagnosticsNoticeShown".
+        /// The start of its EditorPrefs keys: "MyAvatar" keeps "MyAvatar_ShareIssueLogs" and
+        /// "MyAvatar_MinIssueSeverity".
         /// </summary>
         public string SettingsKey;
 
@@ -62,7 +62,7 @@ namespace Orbiters.Toolkit.Editor
 
         /// <summary>
         /// Whether reports may be sent now (e.g. not while the tool knows the server is unreachable); always when null.
-        /// Nothing is ever sent before the tool told the person (<see cref="OrbitersIssueReporter.NoticeShown"/>) or they chose.
+        /// Nothing is ever sent before the person answered (<see cref="OrbitersIssueReporter.HasChoice"/>).
         /// </summary>
         public Func<bool> CanSend;
     }
@@ -70,8 +70,8 @@ namespace Orbiters.Toolkit.Editor
     /// <summary>
     /// A tool's reporting of its own warnings and errors to Orbiters, one service for every tool. On until the person turns
     /// it off, per computer (EditorPrefs; Enzo, 2026-12-02: the whole ecosystem is in beta, and opt-in diagnostics brought
-    /// no report at all), and nothing leaves before the tool has told the person once (<see cref="DiagnosticsNotice"/>,
-    /// <see cref="NoticeShown"/>). The lowest level sent on its own is the tool's choice (Warning by default). A log is the
+    /// no report at all), and nothing leaves before they answered (<see cref="DiagnosticsNotice"/> or the tool's switch,
+    /// <see cref="HasChoice"/>; Enzo, 2026-12-30): until then reports wait in this editor's memory. The lowest level sent on its own is the tool's choice (Warning by default). A log is the
     /// tool's when its stack trace says so (<see cref="IssueReporterOptions.Namespaces"/>), or when the tool hands it over
     /// (<see cref="Submit"/>, <see cref="Note"/>, <see cref="Shown"/>); each log belongs to one tool at most, tests' logs to
     /// none. Every log of the tool, of any level, joins its trail (<see cref="IssueTrail"/>), whose latest entries go with
@@ -106,7 +106,6 @@ namespace Orbiters.Toolkit.Editor
         private readonly string[] testNamespaces;
         private readonly string shareKey;
         private readonly string levelKey;
-        private readonly string noticeKey;
         private readonly string sentKey;
         private readonly string eventsKey;
         private readonly string signaturesKey;
@@ -150,7 +149,6 @@ namespace Orbiters.Toolkit.Editor
             testNamespaces = Copy(options.TestNamespaces);
             shareKey = options.SettingsKey + "_ShareIssueLogs";
             levelKey = options.SettingsKey + "_MinIssueSeverity";
-            noticeKey = options.SettingsKey + "_DiagnosticsNoticeShown";
             sentKey = "Orbiters.IssueReports." + options.SettingsKey + ".Sent";
             eventsKey = "Orbiters.IssueReports." + options.SettingsKey + ".Events";
             signaturesKey = "Orbiters.IssueReports." + options.SettingsKey + ".Signatures";
@@ -178,7 +176,10 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>The settings changed (sharing turned on or off, the notice answered): main thread.</summary>
         public event Action Changed;
 
-        /// <summary>Whether the tool's diagnostics are sent: the person's choice, kept for every project on this computer; on until they make one.</summary>
+        /// <summary>
+        /// Whether the tool's diagnostics are collected, and sent once the person answered (<see cref="HasChoice"/>): their
+        /// choice, kept for every project on this computer; on until they make one.
+        /// </summary>
         public bool ShareIssueLogs
         {
             get => EditorPrefs.GetBool(shareKey, true);
@@ -206,27 +207,17 @@ namespace Orbiters.Toolkit.Editor
         /// <summary>The choice among <see cref="SendLevelNames"/>.</summary>
         public int SendLevel { get => MinSeverityLevel - 2; set => MinSeverityLevel = value + 2; }
 
-        /// <summary>Whether the person turned sharing on or off themselves on this computer (in any project).</summary>
+        /// <summary>
+        /// Whether the person answered on this computer (in any project): Got it or Turn off on the notice, or the tool's
+        /// switch. Nothing is sent before.
+        /// </summary>
         public bool HasChoice => EditorPrefs.HasKey(shareKey);
 
         /// <summary>
-        /// Whether the tool's notice saying its diagnostics are sent (<see cref="DiagnosticsNotice"/>) was shown on this
-        /// computer: nothing is sent before it was, unless the person chose.
+        /// Changes nothing: a notice that was only seen lets nothing go. It stays because MCB up to 1.15.14 installs its tests
+        /// with it, and they name it: without it, those projects would not compile.
         /// </summary>
-        public bool NoticeShown
-        {
-            get => EditorPrefs.GetBool(noticeKey, false);
-            set
-            {
-                if (value == NoticeShown)
-                {
-                    return;
-                }
-
-                EditorPrefs.SetBool(noticeKey, value);
-                Changed?.Invoke();
-            }
-        }
+        public bool NoticeShown { get; set; }
 
         /// <summary>Whether the tool still shows its notice: until the person answers it, or chooses with the switch.</summary>
         public bool NoticeNeeded => !HasChoice;
@@ -237,8 +228,8 @@ namespace Orbiters.Toolkit.Editor
             "they can be fixed. Each report also carries " + ToolName + "'s latest log lines before it (at most 40, of any level), the versions of " +
             ToolName + ", Unity, your operating system and the Orbiters, VRChat SDK, VRCFury, shader and avatar build packages in the project, and a " +
             "random id that groups the reports of one Unity session. It can also send a short note when something you asked for ends, such as an " +
-            "install or a fit: what was done, with counts and durations, never file, item or avatar names. On until you turn it off; your choice " +
-            "applies to every Unity project on this computer. While you are signed in, reports are linked to your Orbiters account. Before anything is " +
+            "install or a fit: what was done, with counts and durations, never file, item or avatar names. On until you turn it off, but nothing is " +
+            "sent before you answered " + ToolName + "'s card about it or used its switch; your choice applies to every Unity project on this computer. While you are signed in, reports are linked to your Orbiters account. Before anything is " +
             "sent, tokens, keys, passwords, cookies, e-mail addresses, web links (Orbiters' own aside), VRChat ids and account names, your user and " +
             "computer names and folder paths are removed. Repeats are folded and reports are rate limited; Unity's and other packages' logs are never sent.";
 
@@ -708,12 +699,12 @@ namespace Orbiters.Toolkit.Editor
             }
         }
 
-        // Never before the person was told (the notice) or chose; then when the tool allows it.
+        // Never before the person answered; then when the tool allows it.
         private bool MaySend()
         {
             try
             {
-                return (NoticeShown || HasChoice) && (options.CanSend == null || options.CanSend());
+                return HasChoice && (options.CanSend == null || options.CanSend());
             }
             catch (Exception)
             {

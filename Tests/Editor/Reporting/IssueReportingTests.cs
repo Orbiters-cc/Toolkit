@@ -359,7 +359,6 @@ namespace Orbiters.Toolkit.Editor.Tests
             {
                 EditorPrefs.DeleteKey(key + "_ShareIssueLogs");
                 EditorPrefs.DeleteKey(key + "_MinIssueSeverity");
-                EditorPrefs.DeleteKey(key + "_DiagnosticsNoticeShown");
                 SessionState.EraseInt("Orbiters.IssueReports." + key + ".Sent");
                 SessionState.EraseInt("Orbiters.IssueReports." + key + ".Events");
                 SessionState.EraseString("Orbiters.IssueReports." + key + ".Signatures");
@@ -416,7 +415,7 @@ namespace Orbiters.Toolkit.Editor.Tests
         private const string ToolStack = "Orbiters.TestTool.Gallery:Finish () (at Packages/orbiters.testtool/Gallery.cs:9)";
 
         [Test]
-        public void ReportingIsOnByDefaultButNothingLeavesBeforeTheNotice()
+        public void ReportingIsOnByDefaultButNothingLeavesBeforeAnAnswer()
         {
             var sent = new List<Sent>();
             var reporter = Reporter(sent, share: false);
@@ -424,17 +423,35 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.True(reporter.ShareIssueLogs, "On until the person turns it off.");
             Assert.False(reporter.HasChoice, "Nobody chose yet.");
             Assert.True(reporter.NoticeNeeded);
-            Assert.False(reporter.NoticeShown);
             Assert.AreEqual(2, reporter.MinSeverityLevel, "Warnings and worse on their own by default.");
             var now = DateTime.UtcNow;
             Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
             reporter.Pump(now);
-            Assert.AreEqual(0, sent.Count, "Nothing leaves before the tool told the person.");
-            Assert.AreEqual(1, reporter.Queue.PendingCount, "It waits for the notice.");
+            Assert.AreEqual(0, sent.Count, "Nothing leaves before the person answered.");
+            Assert.AreEqual(1, reporter.Queue.PendingCount, "It waits for the answer.");
             reporter.NoticeShown = true;
-            Assert.True(reporter.NoticeNeeded, "The notice stays until it is answered.");
             reporter.Pump(now);
-            Assert.AreEqual(1, sent.Count, "What waited goes once the notice was shown.");
+            Assert.AreEqual(0, sent.Count, "A notice that was only seen is no answer.");
+            Assert.True(reporter.NoticeNeeded, "The notice stays until it is answered.");
+            reporter.ShareIssueLogs = true;
+            reporter.Pump(now);
+            Assert.AreEqual(1, sent.Count, "What waited goes with the answer.");
+        }
+
+        [Test]
+        public void TurningItOffDropsWhatWaitedForTheAnswer()
+        {
+            var sent = new List<Sent>();
+            var reporter = Reporter(sent, share: false);
+            reporter.Refresh();
+            var now = DateTime.UtcNow;
+            Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
+            reporter.ShareIssueLogs = false;
+            Assert.AreEqual(0, reporter.Queue.PendingCount, "Dropped with the answer.");
+            reporter.Pump(now);
+            reporter.ShareIssueLogs = true;
+            reporter.Pump(now);
+            Assert.AreEqual(0, sent.Count, "Turned on later, it is still gone.");
         }
 
         [Test]
@@ -448,7 +465,7 @@ namespace Orbiters.Toolkit.Editor.Tests
             var now = DateTime.UtcNow;
             Assert.True(reporter.Accept("A warning", "Orbiters.TestTool.X:Y ()", LogType.Warning, now));
             reporter.Pump(now);
-            Assert.AreEqual(1, sent.Count, "A choice made with the switch counts as told.");
+            Assert.AreEqual(1, sent.Count, "The switch is an answer too.");
         }
 
         [Test]
@@ -457,7 +474,9 @@ namespace Orbiters.Toolkit.Editor.Tests
             var reporter = Reporter(null, share: false);
             var notice = new DiagnosticsNotice(reporter, "in the settings");
             Assert.AreEqual(DisplayStyle.Flex, notice.style.display.value);
-            Assert.IsNotNull(notice.Q<Label>(className: "orbiters-diagnostics-notice__title"));
+            StringAssert.StartsWith("Once you press Got it, Test Tool sends", notice.Q<Label>(className: "orbiters-diagnostics-notice__text").text);
+            StringAssert.EndsWith("removed first. It also counts.",
+                new DiagnosticsNotice(reporter, null, "It also counts.").Q<Label>(className: "orbiters-diagnostics-notice__text").text);
             StringAssert.Contains("You can change it any time in the settings.", notice.Q<Label>(className: "orbiters-diagnostics-notice__details").text);
             reporter.ShareIssueLogs = false;
             Assert.AreEqual(DisplayStyle.None, new DiagnosticsNotice(reporter, null).style.display.value, "Answered: no card.");
@@ -889,21 +908,6 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.AreEqual("1.0jane", IssueContext.CleanVersion("1.0 <jane>"));
             Assert.AreEqual(IssueContext.VersionLimit, IssueContext.CleanVersion(new string('9', 200)).Length);
             Assert.IsNull(IssueContext.CleanVersion(" <> "));
-        }
-
-        [Test]
-        public void TheNoticeCountsOnlyWhenItIsInView()
-        {
-            var viewport = new Rect(0, 0, 400, 300);
-            var window = new Rect(0, 0, 400, 600);
-            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 320, 380, 80), new[] { viewport, window }), "Laid out below the scroll view's viewport.");
-            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 290, 380, 80), new[] { viewport, window }), "Ten points of it.");
-            Assert.True(DiagnosticsNotice.Seen(new Rect(10, 250, 380, 80), new[] { viewport, window }));
-            Assert.True(DiagnosticsNotice.Seen(new Rect(10, 280, 380, 16), new[] { viewport, window }), "A small card wholly in view.");
-            Assert.False(DiagnosticsNotice.Seen(new Rect(10, 10, float.NaN, 80), new[] { viewport }), "Not laid out.");
-            var reporter = Reporter(null, share: false);
-            new DiagnosticsNotice(reporter, null);
-            Assert.False(reporter.NoticeShown, "Built is not seen.");
         }
 
         // The Test Runner's callbacks keep reporting quiet for the whole run, whatever the time and the polls.

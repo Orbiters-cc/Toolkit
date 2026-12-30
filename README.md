@@ -1,5 +1,14 @@
 # Orbiters Toolkit
 
+## 0.5.43 — 2026-12-30
+
+- **Error reports wait for your answer.** A tool's card about them used to count once it had been in view; now nothing is sent until
+  you press "Got it" or use the tool's switch. Until then reports stay in Unity's memory, and "Turn off" drops them.
+- **New mesh files are saved as binary**, also in projects that save assets as text: they save several times faster and are smaller. Where
+  the project's Git rules would damage a binary file, they stay text. Meshes you already have keep their format.
+- Reducing a mesh, saving it again after a small edit, making thumbnails and reading large files for a check are faster.
+- Get Help no longer lists an avatar's files again each time an unrelated file is imported.
+
 ## 0.5.42 — 2026-12-29
 
 - **The hand player's 24 designs are lighter: a quarter fewer triangles (120,587 → 90,412) and 15% less to download, and they look the
