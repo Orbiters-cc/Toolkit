@@ -29,7 +29,7 @@ public sealed class VrchatOscConfigTests
 
     [Test] public void EveryAccountsConfigOfTheAvatarGoesAndNothingElse()
     {
-        string first = Config("usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", Avatar);
+        string first = Config("usr_00000000-0000-4000-8000-000000000001", Avatar);
         string second = Config("usr_c27307e5-012e-4a1e-ba6f-77dd3835f813", Avatar);
         string other = Config("usr_c27307e5-012e-4a1e-ba6f-77dd3835f813", Other);
         Directory.CreateDirectory(Path.Combine(osc, "usr_1339e525-d75d-4832-9104-98dd89287681", "Avatars"));
@@ -42,7 +42,7 @@ public sealed class VrchatOscConfigTests
         Assert.IsFalse(File.Exists(second));
         Assert.IsTrue(File.Exists(other), "another avatar's config stays");
         Assert.IsTrue(File.Exists(notAnAccount));
-        CollectionAssert.AreEquivalent(new[] { "usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", "usr_c27307e5-012e-4a1e-ba6f-77dd3835f813" }, result.Accounts);
+        CollectionAssert.AreEquivalent(new[] { "usr_00000000-0000-4000-8000-000000000001", "usr_c27307e5-012e-4a1e-ba6f-77dd3835f813" }, result.Accounts);
         CollectionAssert.IsEmpty(result.Failures);
         // Again: nothing left to reset.
         CollectionAssert.IsEmpty(VrchatOscConfig.Reset(osc, Avatar).Accounts);
@@ -52,7 +52,7 @@ public sealed class VrchatOscConfigTests
     {
         CollectionAssert.IsEmpty(VrchatOscConfig.Reset(osc, Avatar).Accounts, "VRChat never ran here");
         CollectionAssert.IsEmpty(VrchatOscConfig.Reset(null, Avatar).Accounts);
-        string kept = Config("usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", Avatar);
+        string kept = Config("usr_00000000-0000-4000-8000-000000000001", Avatar);
         // A folder named like the file is not a config.
         string folder = Path.Combine(osc, "usr_c27307e5-012e-4a1e-ba6f-77dd3835f813", "Avatars", Avatar + ".json");
         Directory.CreateDirectory(folder);
@@ -60,7 +60,7 @@ public sealed class VrchatOscConfigTests
             CollectionAssert.IsEmpty(VrchatOscConfig.Reset(osc, id).Accounts, id ?? "null");
         Assert.IsTrue(File.Exists(kept));
         Assert.IsTrue(Directory.Exists(folder));
-        Assert.AreEqual(new[] { "usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03" }, VrchatOscConfig.Reset(osc, Avatar).Accounts.ToArray());
+        Assert.AreEqual(new[] { "usr_00000000-0000-4000-8000-000000000001" }, VrchatOscConfig.Reset(osc, Avatar).Accounts.ToArray());
         Assert.IsTrue(Directory.Exists(folder));
     }
 
@@ -79,7 +79,7 @@ public sealed class VrchatOscConfigTests
     {
         using (Switch(true))
         {
-            string first = Config("usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", Avatar);
+            string first = Config("usr_00000000-0000-4000-8000-000000000001", Avatar);
             string second = Config("usr_1e0c2252-2c70-4b5b-b691-bcc25bb39cec", Avatar);
             var result = VrchatOscConfig.AfterUpload(osc, Avatar);
             Assert.IsNotNull(result);
@@ -93,7 +93,7 @@ public sealed class VrchatOscConfigTests
     {
         using (Switch(false))
         {
-            string first = Config("usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", Avatar);
+            string first = Config("usr_00000000-0000-4000-8000-000000000001", Avatar);
             string second = Config("usr_1e0c2252-2c70-4b5b-b691-bcc25bb39cec", Avatar);
             Assert.IsFalse(VrchatOscConfig.Enabled);
             Assert.IsNull(VrchatOscConfig.AfterUpload(osc, Avatar));
@@ -109,7 +109,7 @@ public sealed class VrchatOscConfigTests
         try
         {
             Assert.IsTrue(VrchatOscConfig.Enabled);
-            string file = Config("usr_11a17e99-a6fb-4b6a-b8d9-78b725f73b03", Avatar);
+            string file = Config("usr_00000000-0000-4000-8000-000000000001", Avatar);
             Assert.AreEqual(1, VrchatOscConfig.AfterUpload(osc, Avatar).Accounts.Count);
             Assert.IsFalse(File.Exists(file));
         }
