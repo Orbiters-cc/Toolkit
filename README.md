@@ -1,5 +1,12 @@
 # Orbiters Toolkit
 
+## 0.5.44 — 2026-12-31
+
+- **A package that could not be installed now says why.** The note only said that VPM could not install it; it now adds VPM's own reason
+  (a file another program holds, an incomplete download, no space).
+- Files kept beside a project are saved even where another program refuses the replacement: it is tried again, then the old file is
+  moved aside and only deleted once the new one is in place.
+
 ## 0.5.43 — 2026-12-30
 
 - **Error reports wait for your answer.** A tool's card about them used to count once it had been in view; now nothing is sent until

@@ -283,7 +283,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 {
                     if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) { r.Errors.Add("Invalid VPM repository URL: " + url); return; }
                     if (Repos.UserRepoExists(uri)) return;
-                    if (!Repos.AddRepo(uri, new Dictionary<string, string>())) { r.Errors.Add("VPM could not add the repository " + url + "."); return; }
+                    if (!VpmReasons.Try(() => Repos.AddRepo(uri, new Dictionary<string, string>()), out string why)) { r.Errors.Add("VPM could not add the repository " + url + why); return; }
                     r.AddedRepositoryUrls.Add(url);
                 } });
             }
@@ -300,17 +300,17 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 {
                     if (step.Action == VpmStepAction.Remove)
                     {
-                        if (!project.RemoveVPMPackage(step.Id)) r.Errors.Add($"VPM could not remove {step.DisplayName} {step.From}.");
+                        if (!VpmReasons.Try(() => project.RemoveVPMPackage(step.Id), out string kept)) r.Errors.Add($"VPM could not remove {step.DisplayName} {step.From}{kept}");
                         return;
                     }
                     if (Repos.GetPackageWithVersionMatch(step.Id, step.To) == null) { r.Errors.Add($"{step.DisplayName} {step.To} is not available from its repository."); return; }
-                    if (!project.AddVPMPackage(step.Id, step.To, Repos.GetAll)) { r.Errors.Add($"VPM could not install {step.DisplayName} {step.To}."); return; }
+                    if (!VpmReasons.Try(() => project.AddVPMPackage(step.Id, step.To, Repos.GetAll), out string why)) { r.Errors.Add($"VPM could not install {step.DisplayName} {step.To}{why}"); return; }
                     r.InstalledPackageIds.Add(step.Id);
                 } });
             }
             work.Add(new Work { Text = "Resolving the project's packages…", At = 0.9f, Run = r =>
             {
-                if (!VPMProjectManifest.Resolve(path, Repos.GetAll)) { r.Errors.Add("The VPM resolver could not finish resolving the project packages."); return; }
+                if (!VpmReasons.Try(() => VPMProjectManifest.Resolve(path, Repos.GetAll), out string why)) { r.Errors.Add("The VPM resolver could not finish resolving the project packages" + why); return; }
                 // The project must have what was reviewed: the resolver may not pick other versions on its own.
                 var now = new UnityProject(path).GetInstalledVersions() ?? new Dictionary<string, string>();
                 foreach (var step in changes)

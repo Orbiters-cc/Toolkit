@@ -190,9 +190,9 @@ namespace Orbiters.Toolkit.Editor.Vpm
                         result.Errors.Add("Could not find " + dependency.DisplayName + " in the configured VPM repositories.");
                         continue;
                     }
-                    if (!project.AddVPMPackage(dependency.Id, range, Repos.GetAll))
+                    if (!VpmReasons.Try(() => project.AddVPMPackage(dependency.Id, range, Repos.GetAll), out string why))
                     {
-                        result.Errors.Add("VPM could not install " + dependency.DisplayName + ".");
+                        result.Errors.Add("VPM could not install " + dependency.DisplayName + why);
                         continue;
                     }
                     result.InstalledPackageIds.Add(dependency.Id);
@@ -201,7 +201,7 @@ namespace Orbiters.Toolkit.Editor.Vpm
                 if (result.Errors.Count == 0)
                 {
                     EditorUtility.DisplayProgressBar("Installing packages", "Resolving project packages...", 0.9f);
-                    if (!VPMProjectManifest.Resolve(projectPath, Repos.GetAll)) result.Errors.Add("The VPM resolver could not finish resolving the project packages.");
+                    if (!VpmReasons.Try(() => VPMProjectManifest.Resolve(projectPath, Repos.GetAll), out string unresolved)) result.Errors.Add("The VPM resolver could not finish resolving the project packages" + unresolved);
                 }
                 if (result.Errors.Count == 0)
                 {

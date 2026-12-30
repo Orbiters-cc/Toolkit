@@ -177,21 +177,67 @@ namespace Orbiters.Toolkit.Storage
         /// reading the old file (an antivirus, an indexer, a backup) refuses it for a moment: it is tried again for about half
         /// a second, then throws what the last try threw (IOException, UnauthorizedAccessException).
         /// </summary>
-        public static void PutInPlace(string temp, string path)
+        public static void PutInPlace(string temp, string path) => PutInPlace(temp, path, new object(), () => true);
+
+        /// <summary>
+        /// The same for a file several threads write: each try holds <paramref name="gate"/> (never the waits between them)
+        /// and first asks <paramref name="wanted"/>. False, with <paramref name="temp"/> left where it is, once a newer file
+        /// is on its way. Where the system refuses every replacement in one step, the last try moves the old file beside
+        /// (<see cref="TakeBack"/>) and the new one in its place; the old one is only deleted once the new one is there.
+        /// </summary>
+        public static bool PutInPlace(string temp, string path, object gate, Func<bool> wanted)
         {
             for (int attempt = 0; ; attempt++)
             {
+                bool last = attempt == Retries.Length;
                 try
                 {
-                    if (File.Exists(path)) File.Replace(temp, path, null);
-                    else File.Move(temp, path);
-                    return;
+                    lock (gate)
+                    {
+                        if (!wanted()) return false;
+                        if (!File.Exists(path)) File.Move(temp, path);
+                        else if (last) MoveAside(temp, path);
+                        else File.Replace(temp, path, null);
+                        return true;
+                    }
                 }
-                catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException) && attempt < Retries.Length && File.Exists(temp))
+                catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException) && !last && File.Exists(temp))
                 {
                     System.Threading.Thread.Sleep(Retries[attempt]);
                 }
             }
+        }
+
+        private static string Previous(string path) => path + ".previous";
+
+        private static void MoveAside(string temp, string path)
+        {
+            string previous = Previous(path);
+            if (File.Exists(previous)) File.Delete(previous);
+            File.Move(path, previous);
+            try { File.Move(temp, path); }
+            catch { File.Move(previous, path); throw; }
+            try { File.Delete(previous); }
+            // Still held: it is deleted before the next time.
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        }
+
+        /// <summary>
+        /// Gives <paramref name="path"/> back the old file when the program ended between the two moves of
+        /// <see cref="PutInPlace(string, string, object, Func{bool})"/>; nothing when the file is there.
+        /// </summary>
+        public static void TakeBack(string path)
+        {
+            if (File.Exists(path) || !File.Exists(Previous(path))) return;
+            try { File.Move(Previous(path), path); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        }
+
+        /// <summary>Deletes the file and what <see cref="TakeBack"/> would give back.</summary>
+        public static void DeleteForGood(string path)
+        {
+            if (File.Exists(Previous(path))) File.Delete(Previous(path));
+            if (File.Exists(path)) File.Delete(path);
         }
 
         /// <summary>Stage must be a sibling on the same volume. Keep the previous directory until the rename succeeds.</summary>
