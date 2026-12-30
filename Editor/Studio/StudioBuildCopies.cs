@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
@@ -83,7 +82,7 @@ namespace Orbiters.Toolkit.Editor.Studio
         {
             string avatar = !string.IsNullOrEmpty(blueprintId) && blueprintId.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-')
                 ? blueprintId
-                : "obj-" + Hex(SHA256.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(objectId ?? ""))).Substring(0, 16);
+                : "obj-" + Hashing.Sha256(objectId).Substring(0, 16);
             string plat = string.IsNullOrEmpty(platform) ? "pc" : new string(platform.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
             return avatar + "-" + plat;
         }
@@ -134,7 +133,7 @@ namespace Orbiters.Toolkit.Editor.Studio
                     // A private copy of the bundle first, before anything else can replace it.
                     using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
-                    using (var sha = SHA256.Create())
+                    using (var sha = Hashing.CreateSha256())
                     {
                         var buffer = new byte[1 << 20];
                         int n;
@@ -293,7 +292,7 @@ namespace Orbiters.Toolkit.Editor.Studio
                 if (!AsRecorded(file)) return "";
                 string hash;
                 using (var input = new FileStream(file.full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var sha = SHA256.Create())
+                using (var sha = Hashing.CreateSha256())
                 {
                     if (input.Length != file.bytes) return "";
                     hash = Hex(sha.ComputeHash(input));

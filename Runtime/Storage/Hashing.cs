@@ -23,16 +23,27 @@ namespace Orbiters.Toolkit
             return new string(chars);
         }
 
+        /// <summary>Streaming SHA-256. Fall back before consuming any input if the OS provider is unavailable.</summary>
+        public static HashAlgorithm CreateSha256()
+        {
+#if UNITY_EDITOR_OSX || UNITY_EDITOR_WIN
+            try { return new NativeSha256(); }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException ||
+                ex is BadImageFormatException || ex is CryptographicException) { }
+#endif
+            return SHA256.Create();
+        }
+
         public static string Sha256(byte[] bytes)
         {
-            using (var sha = SHA256.Create()) return Hex(sha.ComputeHash(bytes ?? Array.Empty<byte>()));
+            using (var sha = CreateSha256()) return Hex(sha.ComputeHash(bytes ?? Array.Empty<byte>()));
         }
 
         public static string Sha256(string text) => Sha256(Encoding.UTF8.GetBytes(text ?? ""));
 
         public static string Sha256(Stream stream)
         {
-            using (var sha = SHA256.Create()) return Hex(sha.ComputeHash(stream));
+            using (var sha = CreateSha256()) return Hex(sha.ComputeHash(stream));
         }
 
         /// <summary>SHA-256 of a file's content, read with others still allowed to write it (as Unity may).</summary>

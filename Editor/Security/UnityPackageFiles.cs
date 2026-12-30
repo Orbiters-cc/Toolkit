@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using Orbiters.Toolkit.Editor.Storage;
 
@@ -54,7 +53,7 @@ namespace Orbiters.Toolkit.Editor
         {
             var lines = (metaText ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
                 .Select(l => l.TrimEnd()).Where(l => l.Length > 0 && !Volatile.Any(v => l.StartsWith(v, StringComparison.Ordinal)));
-            using (var sha = SHA256.Create()) return Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
+            using (var sha = Hashing.CreateSha256()) return Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
         }
 
         private static Hashes Read(string packagePath, long maxExpandedBytes)
@@ -76,7 +75,7 @@ namespace Orbiters.Toolkit.Editor
                     return;
                 }
                 if (record.Part != UnityPackageReader.Part.Asset) return;
-                using (var sha = SHA256.Create())
+                using (var sha = Hashing.CreateSha256())
                 {
                     for (int read; (read = record.Content.Read(buffer, 0, buffer.Length)) > 0;) sha.TransformBlock(buffer, 0, read, null, 0);
                     sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
