@@ -58,7 +58,7 @@ public sealed class GeneratedAssetsTests
             var used = ProjectReferences.Used(new[] { owner });
             CollectionAssert.AreEquivalent(AssetDatabase.GetDependencies(owner, true), used);
             if (current != null) CollectionAssert.Contains(used, current);
-            foreach (string path in new[] { original, renamed, moved })
+            foreach (string path in new[] { original, renamed, moved, folder + "/Elsewhere/Renamed.asset" })
                 if (path != current) CollectionAssert.DoesNotContain(used, path);
         }
 
@@ -75,6 +75,12 @@ public sealed class GeneratedAssetsTests
         File.WriteAllBytes(moved + ".meta", meta);
         AssetDatabase.ImportAsset(moved, ImportAssetOptions.ForceSynchronousImport);
         Check(moved);
+        // With its whole folder: only the folder is named in the call.
+        string elsewhere = folder + "/Elsewhere";
+        Assert.IsEmpty(AssetDatabase.MoveAsset(folder + "/Sub", elsewhere));
+        Check(elsewhere + "/Renamed.asset");
+        Assert.IsTrue(AssetDatabase.DeleteAsset(elsewhere));
+        Check(null);
     }
 
     // A sweep reads every asset of the project: give it time.

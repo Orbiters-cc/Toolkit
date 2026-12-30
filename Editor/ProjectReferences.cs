@@ -287,12 +287,20 @@ namespace Orbiters.Toolkit.Editor
                 if (usedBy.TryGetValue(guid, out var users)) users.Remove(path);
         }
 
-        // A move or a restored file can change paths without changing a user's dependency hash.
-        // Discard the path-based answers together, including a walk in progress. Ordinary reimports
-        // still reuse unchanged dependencies (Unity otherwise rereads every large mesh).
+        // A move or a deletion changes the paths an asset uses without changing its dependency hash. Only the assets using
+        // one of the old paths are read again: reading all again (large scenes and prefabs) at each unrelated deletion
+        // held up the editor.
+        private static void ForgetUsersOf(string[] deleted, string[] movedFrom)
+        {
+            if (Direct.Count == 0) return;
+            var gone = new HashSet<string>(deleted, StringComparer.OrdinalIgnoreCase);
+            gone.UnionWith(movedFrom);
+            foreach (string asset in Direct.Where(d => gone.Contains(d.Key) || d.Value.Dependencies.Any(gone.Contains)).Select(d => d.Key).ToList()) Direct.Remove(asset);
+        }
+
+        // The lists of paths and the walk in progress go with a move, a deletion or a file that is back.
         private static void PathsChanged()
         {
-            Direct.Clear();
             Listed.Clear();
             readWhole = default;
             ahead = null;

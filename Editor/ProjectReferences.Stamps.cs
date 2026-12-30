@@ -31,6 +31,9 @@ namespace Orbiters.Toolkit.Editor
                 ".compute", ".uss", ".uxml", ".tss", ".asmdef", ".asmref", ".rsp", ".meta",
             };
 
+            // Files of those kinds imported since the scripts loaded: a next import of one is a save, not a missing file back.
+            private static readonly HashSet<string> TextSeen = new HashSet<string>(StringComparer.Ordinal);
+
             /// <summary>
             /// True when <paramref name="path"/> is as Unity last imported it: its stamp equals the one recorded at its last
             /// import (and Unity's dependency hash is the one then), or, for a file imported before any was recorded, Unity's
@@ -78,12 +81,23 @@ namespace Orbiters.Toolkit.Editor
                 foreach (string path in movedFrom) any |= Wanted(path);
                 foreach (string path in moved) any |= Wanted(path);
                 if (any) Load();
-                // Unity omits missing targets from GetDependencies. Restoring one can leave every
-                // user's hash unchanged, just as moving one can. An import with no previous stamp
-                // could be that missing file. Ordinary saves of known assets retain hash reuse.
-                if (deleted.Length != 0 || moved.Length != 0 ||
-                    Direct.Count != 0 && Array.Exists(imported, path => entries == null || !entries.ContainsKey(path)))
-                    PathsChanged();
+                // Unity omits missing targets from GetDependencies. Restoring one can leave every user's hash unchanged:
+                // a file not known from before could be that missing one, and which assets miss it cannot be told, so all
+                // are read again. The saves of files known already (shaders and other text kinds have no stamp: those
+                // imported since the scripts loaded) keep every answer.
+                bool returned = false;
+                foreach (string path in imported)
+                {
+                    // A folder is nobody's dependency, and a file moved was there before.
+                    if (Wanted(path) ? entries.ContainsKey(path) : !TextSeen.Add(path)) continue;
+                    returned |= Array.IndexOf(moved, path) < 0 && !AssetDatabase.IsValidFolder(path);
+                }
+                foreach (string path in deleted) TextSeen.Remove(path);
+                foreach (string path in movedFrom) TextSeen.Remove(path);
+                foreach (string path in moved) if (!Wanted(path)) TextSeen.Add(path);
+                if (returned) Direct.Clear();
+                else if (deleted.Length != 0 || movedFrom.Length != 0) ForgetUsersOf(deleted, movedFrom);
+                if (returned || deleted.Length != 0 || moved.Length != 0) PathsChanged();
 
                 if (!any) return;
                 foreach (string path in deleted) Forget(path);
