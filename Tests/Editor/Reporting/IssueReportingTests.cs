@@ -904,6 +904,7 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.True(IssueContext.Named("orbiters.myavatar") && IssueContext.Named("com.vrchat.avatars") && IssueContext.Named("com.vrcfury.vrcfury"));
             Assert.False(IssueContext.Named("orbiters.janes-secret-outfit"), "A member's own embedded package is never named.");
             Assert.False(IssueContext.Named("com.vrchat.janes-fork"));
+            Assert.True(IssueContext.Named("com.unity.burst"), "It compiles the tools' loops, and may fail to.");
             Assert.AreEqual("1.2.3-beta.1+build.5", IssueContext.CleanVersion("1.2.3-beta.1+build.5"));
             Assert.AreEqual("1.0jane", IssueContext.CleanVersion("1.0 <jane>"));
             Assert.AreEqual(IssueContext.VersionLimit, IssueContext.CleanVersion(new string('9', 200)).Length);

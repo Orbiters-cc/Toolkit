@@ -7,6 +7,9 @@
 - **New mesh files are saved as binary**, also in projects that save assets as text: they save several times faster and are smaller. Where
   the project's Git rules would damage a binary file, they stay text. Meshes you already have keep their format.
 - Reducing a mesh, saving it again after a small edit, making thumbnails and reading large files for a check are faster.
+- **Mixer, ReFit and My Avatar keep working where Burst fails.** On a computer whose Burst cannot compile a mesh loop, hovering a
+  mesh in Mixer only gave errors; the same code now runs without Burst, more slowly. `BurstEntries` does it for any set of compiled
+  loops, and reports say which Burst is installed.
 - Get Help no longer lists an avatar's files again each time an unrelated file is imported.
 
 ## 0.5.42 — 2026-12-29

@@ -226,7 +226,7 @@ namespace Orbiters.Toolkit.Editor
         public string ConsentText =>
             "Sends " + ToolName + "'s own warnings and errors, also those it shows you in its window, to Orbiters with their stack traces, so " +
             "they can be fixed. Each report also carries " + ToolName + "'s latest log lines before it (at most 40, of any level), the versions of " +
-            ToolName + ", Unity, your operating system and the Orbiters, VRChat SDK, VRCFury, shader and avatar build packages in the project, and a " +
+            ToolName + ", Unity, your operating system and the Orbiters, VRChat SDK, VRCFury, Burst, shader and avatar build packages in the project, and a " +
             "random id that groups the reports of one Unity session. It can also send a short note when something you asked for ends, such as an " +
             "install or a fit: what was done, with counts and durations, never file, item or avatar names. On until you turn it off, but nothing is " +
             "sent before you answered " + ToolName + "'s card about it or used its switch; your choice applies to every Unity project on this computer. While you are signed in, reports are linked to your Orbiters account. Before anything is " +
@@ -262,6 +262,9 @@ namespace Orbiters.Toolkit.Editor
             IssueReporting.Update();
             Changed?.Invoke();
         }
+
+        /// <summary>Whether code of the tool is in <paramref name="stack"/>. Any thread.</summary>
+        internal bool CalledIn(string stack) => namespaces.Any(n => stack.IndexOf(n, StringComparison.Ordinal) >= 0);
 
         /// <summary>A log from the tool's own logger, with the stack trace of the code that logged it. Any thread.</summary>
         public void Submit(string message, string stack, LogType type) => Accept(message, stack, type, DateTime.UtcNow);
@@ -836,6 +839,16 @@ namespace Orbiters.Toolkit.Editor
             EditorApplication.update += EndStartup;
             AssemblyReloadEvents.beforeAssemblyReload += Stop;
             EditorApplication.quitting += Stop;
+            Orbiters.Toolkit.Meshes.BurstEntries.Unavailable += BurstUnavailable;
+        }
+
+        // Burst could not compile a loop and it runs managed: nothing the person sees or can act on, a note for its tool.
+        private static void BurstUnavailable(string entry)
+        {
+            string stack = Environment.StackTrace;
+            var sharing = reporters.Where(r => r.Sharing).ToArray();
+            (sharing.FirstOrDefault(r => r.CalledIn(stack)) ?? sharing.FirstOrDefault())
+                ?.Event("Burst could not compile " + entry + ": the same code runs without Burst, more slowly.");
         }
 
         internal static void Add(OrbitersIssueReporter reporter)

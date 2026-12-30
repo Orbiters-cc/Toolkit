@@ -19,7 +19,7 @@ namespace Orbiters.Toolkit.Editor
         private const string SessionKey = "Orbiters.IssueReports.Session";
 
         // The packages a report names, by their exact ids: Orbiters' own, VRChat's SDK, VRCFury (and its stub), the shader
-        // packages members use and the avatar build tools that change what a tool built.
+        // packages members use, the avatar build tools that change what a tool built, and Burst, which compiles the tools' loops.
         internal static readonly HashSet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
             "orbiters.toolkit", "orbiters.myavatar", "orbiters.refit", "orbiters.mcb", "orbiters.mixer", "orbiters.upm", "orbiters.touchworld",
@@ -28,7 +28,7 @@ namespace Orbiters.Toolkit.Editor
             InstalledTools.VrcFuryId, InstalledTools.VrcFuryStubId,
             "com.poiyomi.toon", "com.poiyomi.pro", "jp.lilxyzw.liltoon",
             InstalledTools.ModularAvatarId, InstalledTools.NdmfId, InstalledTools.AaoId, InstalledTools.D4rkId, InstalledTools.TexTransToolId,
-            "com.ramtype0.meshia.mesh-simplification"
+            "com.ramtype0.meshia.mesh-simplification", "com.unity.burst"
         };
 
         internal const int VersionLimit = 32;

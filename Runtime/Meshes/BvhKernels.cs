@@ -1,3 +1,4 @@
+using System;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -63,6 +64,12 @@ namespace Orbiters.Toolkit.Meshes
         public int Mirrored;
     }
 
+    // Beside the kernels, so that their class holds nothing managed.
+    internal static class BvhBurst
+    {
+        internal static readonly BurstEntries Entries = new BurstEntries(nameof(BvhKernels));
+    }
+
     /// <summary>
     /// The flat BVH's build, refit and queries, Burst-compiled (called directly from managed code, from any thread; the same
     /// code runs managed only where Burst is off). Ties are deterministic whatever the tree's layout: among equally
@@ -82,6 +89,9 @@ namespace Orbiters.Toolkit.Meshes
     /// answers from the managed fallback while Burst compiles. The filtered queries (generic, managed filters) run as
     /// managed code, which may round differently in the last bit: callers that need answers identical across machines
     /// use the Burst entries (whole tree, or a subset tree from Build's include) rather than a managed filter.
+    /// </para>
+    /// <para>
+    /// Where Burst cannot compile an entry, all of them run managed (<see cref="BurstEntries"/>), as with Burst off.
     /// </para>
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
@@ -107,8 +117,19 @@ namespace Orbiters.Toolkit.Meshes
         /// nodes; <paramref name="nodeCount"/> says how many were made. <paramref name="slack"/> receives the rounding slack
         /// every node's bounds are widened by (see the class remarks).
         /// </summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void Build(BvhTriangle* corners, int* triangleOfSlot, int count, BvhNode* nodes, int* parents, int* nodeCount, float* slack)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { BuildCompiled(corners, triangleOfSlot, count, nodes, parents, nodeCount, slack); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            BuildCode(corners, triangleOfSlot, count, nodes, parents, nodeCount, slack);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void BuildCompiled(BvhTriangle* corners, int* triangleOfSlot, int count, BvhNode* nodes, int* parents, int* nodeCount, float* slack) =>
+            BuildCode(corners, triangleOfSlot, count, nodes, parents, nodeCount, slack);
+
+        private static void BuildCode(BvhTriangle* corners, int* triangleOfSlot, int count, BvhNode* nodes, int* parents, int* nodeCount, float* slack)
         {
             *nodeCount = 0;
             *slack = Slack(Extent(corners, 0, count));
@@ -303,8 +324,19 @@ namespace Orbiters.Toolkit.Meshes
         /// and recomputes every node's bounds, children before parents, widened by the slack of the new corners (written to
         /// <paramref name="slack"/>).
         /// </summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void Refit(BvhNode* nodes, int nodeCount, BvhTriangle* corners, float3* vertices, int3* slotVertices, int slotCount, float* slack)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { RefitCompiled(nodes, nodeCount, corners, vertices, slotVertices, slotCount, slack); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            RefitCode(nodes, nodeCount, corners, vertices, slotVertices, slotCount, slack);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void RefitCompiled(BvhNode* nodes, int nodeCount, BvhTriangle* corners, float3* vertices, int3* slotVertices, int slotCount, float* slack) =>
+            RefitCode(nodes, nodeCount, corners, vertices, slotVertices, slotCount, slack);
+
+        private static void RefitCode(BvhNode* nodes, int nodeCount, BvhTriangle* corners, float3* vertices, int3* slotVertices, int slotCount, float* slack)
         {
             for (int s = 0; s < slotCount; s++)
             {
@@ -332,8 +364,21 @@ namespace Orbiters.Toolkit.Meshes
         /// it changes). No sorting: a walk recomputes each ancestor from its children as they are now. The slack only grows
         /// (to cover the moved corners): what was enough for the corners that did not move still is.
         /// </summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void RefitLeaves(BvhNode* nodes, int* parents, BvhTriangle* corners, float3* vertices, int3* slotVertices, int* leaves, int leafCount,
+            float* slack)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { RefitLeavesCompiled(nodes, parents, corners, vertices, slotVertices, leaves, leafCount, slack); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            RefitLeavesCode(nodes, parents, corners, vertices, slotVertices, leaves, leafCount, slack);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void RefitLeavesCompiled(BvhNode* nodes, int* parents, BvhTriangle* corners, float3* vertices, int3* slotVertices, int* leaves, int leafCount,
+            float* slack) =>
+            RefitLeavesCode(nodes, parents, corners, vertices, slotVertices, leaves, leafCount, slack);
+
+        private static void RefitLeavesCode(BvhNode* nodes, int* parents, BvhTriangle* corners, float3* vertices, int3* slotVertices, int* leaves, int leafCount,
             float* slack)
         {
             float extent = 0f;
@@ -388,16 +433,38 @@ namespace Orbiters.Toolkit.Meshes
         // ---- Queries ------------------------------------------------------------------------------------------------------
 
         /// <summary>The nearest point of the surface within <paramref name="maxDistance"/> (not found: Triangle -1).</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void ClosestPoint(in BvhView view, in float3 point, float maxDistance, out BvhHit hit)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { ClosestPointCompiled(view, point, maxDistance, out hit); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            ClosestPointCode(view, point, maxDistance, out hit);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void ClosestPointCompiled(in BvhView view, in float3 point, float maxDistance, out BvhHit hit) =>
+            ClosestPointCode(view, point, maxDistance, out hit);
+
+        private static void ClosestPointCode(in BvhView view, in float3 point, float maxDistance, out BvhHit hit)
         {
             var filter = new AcceptAllTriangles();
             ClosestPoint(view, point, maxDistance, ref filter, out hit);
         }
 
         /// <summary><see cref="ClosestPoint(in BvhView, in float3, float, out BvhHit)"/> for each of <paramref name="count"/> points.</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void ClosestPoints(in BvhView view, float3* points, int count, float maxDistance, BvhHit* hits)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { ClosestPointsCompiled(view, points, count, maxDistance, hits); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            ClosestPointsCode(view, points, count, maxDistance, hits);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void ClosestPointsCompiled(in BvhView view, float3* points, int count, float maxDistance, BvhHit* hits) =>
+            ClosestPointsCode(view, points, count, maxDistance, hits);
+
+        private static void ClosestPointsCode(in BvhView view, float3* points, int count, float maxDistance, BvhHit* hits)
         {
             var filter = new AcceptAllTriangles();
             for (int i = 0; i < count; i++) ClosestPoint(view, points[i], maxDistance, ref filter, out hits[i]);
@@ -480,16 +547,38 @@ namespace Orbiters.Toolkit.Meshes
         /// The first triangle along a ray (unit <paramref name="direction"/>) within <paramref name="maxDistance"/>;
         /// <paramref name="backfaces"/> 0 skips triangles facing away.
         /// </summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void Raycast(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, out BvhHit hit)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { RaycastCompiled(view, origin, direction, maxDistance, backfaces, out hit); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            RaycastCode(view, origin, direction, maxDistance, backfaces, out hit);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void RaycastCompiled(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, out BvhHit hit) =>
+            RaycastCode(view, origin, direction, maxDistance, backfaces, out hit);
+
+        private static void RaycastCode(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, out BvhHit hit)
         {
             var filter = new AcceptAllTriangles();
             Raycast(view, origin, direction, maxDistance, backfaces != 0, ref filter, out hit);
         }
 
         /// <summary><see cref="Raycast(in BvhView, in float3, in float3, float, int, out BvhHit)"/> for each ray.</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void Raycasts(in BvhView view, float3* origins, float3* directions, int count, float maxDistance, int backfaces, BvhHit* hits)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { RaycastsCompiled(view, origins, directions, count, maxDistance, backfaces, hits); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            RaycastsCode(view, origins, directions, count, maxDistance, backfaces, hits);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void RaycastsCompiled(in BvhView view, float3* origins, float3* directions, int count, float maxDistance, int backfaces, BvhHit* hits) =>
+            RaycastsCode(view, origins, directions, count, maxDistance, backfaces, hits);
+
+        private static void RaycastsCode(in BvhView view, float3* origins, float3* directions, int count, float maxDistance, int backfaces, BvhHit* hits)
         {
             var filter = new AcceptAllTriangles();
             for (int i = 0; i < count; i++) Raycast(view, origins[i], directions[i], maxDistance, backfaces != 0, ref filter, out hits[i]);
@@ -554,8 +643,19 @@ namespace Orbiters.Toolkit.Meshes
         // ---- Queries under a TriangleRule: Burst entries, so filtered answers are as reproducible as unfiltered ones -------
 
         /// <summary>The closest point among the triangles <paramref name="rule"/> accepts, from <paramref name="seed"/> (or -1).</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void ClosestPointByRule(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, int seed, out BvhHit hit)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { ClosestPointByRuleCompiled(view, point, maxDistance, rule, seed, out hit); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            ClosestPointByRuleCode(view, point, maxDistance, rule, seed, out hit);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void ClosestPointByRuleCompiled(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, int seed, out BvhHit hit) =>
+            ClosestPointByRuleCode(view, point, maxDistance, rule, seed, out hit);
+
+        private static void ClosestPointByRuleCode(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, int seed, out BvhHit hit)
         {
             var filter = rule;
             ClosestPoint(view, point, maxDistance, ref filter, seed, out hit);
@@ -565,8 +665,21 @@ namespace Orbiters.Toolkit.Meshes
         /// The first triangle along a ray among those <paramref name="rule"/> accepts; <paramref name="contact"/> 1: a triangle the
         /// origin lies on counts, at distance 0.
         /// </summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void RaycastByRule(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, int contact,
+            in TriangleRuleView rule, out BvhHit hit)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { RaycastByRuleCompiled(view, origin, direction, maxDistance, backfaces, contact, rule, out hit); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            RaycastByRuleCode(view, origin, direction, maxDistance, backfaces, contact, rule, out hit);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void RaycastByRuleCompiled(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, int contact,
+            in TriangleRuleView rule, out BvhHit hit) =>
+            RaycastByRuleCode(view, origin, direction, maxDistance, backfaces, contact, rule, out hit);
+
+        private static void RaycastByRuleCode(in BvhView view, in float3 origin, in float3 direction, float maxDistance, int backfaces, int contact,
             in TriangleRuleView rule, out BvhHit hit)
         {
             var filter = rule;
@@ -574,8 +687,19 @@ namespace Orbiters.Toolkit.Meshes
         }
 
         /// <summary>The closest point of each of the classes of <paramref name="rule"/> (its ClassCount) into <paramref name="hits"/>.</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static void ClosestPointsByClass(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, BvhHit* hits)
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { ClosestPointsByClassCompiled(view, point, maxDistance, rule, hits); return; }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            ClosestPointsByClassCode(view, point, maxDistance, rule, hits);
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static void ClosestPointsByClassCompiled(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, BvhHit* hits) =>
+            ClosestPointsByClassCode(view, point, maxDistance, rule, hits);
+
+        private static void ClosestPointsByClassCode(in BvhView view, in float3 point, float maxDistance, in TriangleRuleView rule, BvhHit* hits)
         {
             var classifier = rule;
             ClosestPoints(view, point, maxDistance, ref classifier, rule.ClassCount, hits);
@@ -649,8 +773,19 @@ namespace Orbiters.Toolkit.Meshes
         // ---- Which code runs ------------------------------------------------------------------------------------------------
 
         /// <summary>1 when this entry runs as Burst code, 0 when as managed code (Burst off, not compiled, or failed).</summary>
-        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
         public static int CompiledProbe()
+        {
+            if (!BvhBurst.Entries.Failed)
+                try { return CompiledProbeCompiled(); }
+                catch (TypeInitializationException e) when (BvhBurst.Entries.Take(e)) { }
+            return CompiledProbeCode();
+        }
+
+        [BurstCompile(FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.Standard, CompileSynchronously = true)]
+        private static int CompiledProbeCompiled() =>
+            CompiledProbeCode();
+
+        private static int CompiledProbeCode()
         {
             int managed = 0;
             MarkManaged(ref managed);

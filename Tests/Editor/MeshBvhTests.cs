@@ -53,6 +53,52 @@ namespace Orbiters.Toolkit.Editor.Tests
             Assert.That(ring.Count, Is.EqualTo(7));
         }
 
+        // A computer whose Burst cannot compile an entry throws before the entry runs: the set runs managed from then on, told once.
+        [Test]
+        public void AnEntryBurstCannotCompileRunsManaged()
+        {
+            var entries = new BurstEntries("Kernels");
+            var told = new List<string>();
+            System.Action<string> listen = told.Add;
+            BurstEntries.Unavailable += listen;
+            try
+            {
+                var failure = new System.TypeInitializationException("Orbiters.Toolkit.Meshes.BuildCompiled_0000010E$BurstDirectCall",
+                    new System.InvalidOperationException("Burst failed to compile the function pointer"));
+                Assert.That(entries.Ready(() => { }), Is.True);
+                Assert.Throws<System.TypeInitializationException>(() => entries.Ready(() => throw new System.TypeInitializationException("Orbiters.Other", null)),
+                    "An error of the code's own is not hidden.");
+                Assert.That(entries.Failed, Is.False);
+                Assert.That(entries.Ready(() => throw failure), Is.False);
+                Assert.That(entries.Failed && entries.Take(failure), Is.True);
+                Assert.That(entries.Ready(() => Assert.Fail("Not tried again.")), Is.False);
+                Assert.That(told, Is.EqualTo(new[] { "Kernels.Build" }));
+            }
+            finally { BurstEntries.Unavailable -= listen; }
+        }
+
+        [Test]
+        public void TheTreeAnswersTheSameWhereBurstFails()
+        {
+            Sphere(12, 24, out var vertices, out var triangles);
+            var points = new[] { new Vector3(.3f, .2f, .9f), new Vector3(-1.4f, .1f, .2f), new Vector3(.05f, -1.2f, .3f) };
+            var expected = MeshBvh.Build(vertices, triangles);
+            bool failed = BvhBurst.Entries.Failed;
+            try
+            {
+                BvhBurst.Entries.Failed = true;
+                var tree = MeshBvh.Build(vertices, triangles);
+                tree.Refit();
+                foreach (var point in points)
+                {
+                    Assert.That(tree.ClosestPoint(point, 3f).Distance, Is.EqualTo(expected.ClosestPoint(point, 3f).Distance).Within(1e-5f));
+                    Assert.That(tree.Raycast(point * 3f, -point.normalized, 9f).Distance, Is.EqualTo(expected.Raycast(point * 3f, -point.normalized, 9f).Distance).Within(1e-5f));
+                }
+                Assert.That(BvhKernels.CompiledProbe(), Is.Zero);
+            }
+            finally { BvhBurst.Entries.Failed = failed; }
+        }
+
         // Double-sided cloth: a front quad and its back copy (same places, normals facing apart) with a hard edge
         // (a second quad at a right angle sharing an edge, its own normals there).
         [Test]
