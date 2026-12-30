@@ -41,10 +41,12 @@ namespace Orbiters.Toolkit.Editor.Meshes
 
         // A body with hundreds of shapes takes seconds to write as YAML. Mixed writes a plain native
         // Mesh in binary with the usual file ID. Limit the switch to CreateAsset. Later edits, including
-        // Replace, follow the project's setting again. Never save project settings or discard pending edits.
+        // Replace, follow the project's setting again. Never discard pending edits of the settings.
+        // Text stays where version control may take every asset for text and damage a binary one.
         internal static void CreateNew(string path, System.Action create)
         {
-            if (EditorSettings.serializationMode != SerializationMode.ForceText || File.Exists(path))
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || File.Exists(path)
+                || UnityEditor.VersionControl.Provider.enabled || GitLineEndings.MayRewrite(path))
             {
                 create();
                 return;
@@ -61,30 +63,40 @@ namespace Orbiters.Toolkit.Editor.Meshes
             var mode = serialized.FindProperty("m_SerializationMode");
             if (mode != null && mode.editable && mode.intValue == (int)SerializationMode.ForceText)
             {
-                int? dirty = null;
+                System.DateTime? saved = null;
                 try
                 {
                     if (TryMixed(serialized, mode))
                     {
-                        dirty = EditorUtility.GetDirtyCount(settings[0]);
+                        // Not to be saved: an import callback that saves the project would write Mixed into its settings.
+                        EditorUtility.ClearDirty(settings[0]);
+                        saved = File.GetLastWriteTimeUtc(SettingsFile);
                         create();
                         return;
                     }
                 }
                 finally
                 {
-                    bool changedDuringCreation = dirty.HasValue && EditorUtility.GetDirtyCount(settings[0]) != dirty.Value;
+                    // A callback changed another setting: it stays to be saved. One that saved it wrote Mixed too (and the
+                    // settings file in binary): saved again at once (SaveAssetIfDirty
+                    // leaves project settings alone; the callback has just saved the rest).
+                    bool written = saved.HasValue && File.GetLastWriteTimeUtc(SettingsFile) != saved.Value;
+                    bool pending = saved.HasValue && EditorUtility.IsDirty(settings[0]);
                     if (EditorSettings.serializationMode != SerializationMode.ForceText)
                     {
+                        serialized.Update();
                         mode.intValue = (int)SerializationMode.ForceText;
                         serialized.ApplyModifiedPropertiesWithoutUndo();
                     }
-                    // An import callback might have changed other settings while the file was created.
-                    if (!changedDuringCreation) EditorUtility.ClearDirty(settings[0]);
+                    if (pending || written) EditorUtility.SetDirty(settings[0]);
+                    else EditorUtility.ClearDirty(settings[0]);
+                    if (written) AssetDatabase.SaveAssets();
                 }
             }
             create();
         }
+
+        private const string SettingsFile = "ProjectSettings/EditorSettings.asset";
 
         private static bool TryMixed(SerializedObject settings, SerializedProperty mode)
         {

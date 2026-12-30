@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Orbiters.Toolkit.Editor.Meshes;
@@ -176,6 +177,62 @@ namespace Orbiters.Toolkit.Editor.Tests
             }));
             Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.ForceText));
             Assert.That(EditorUtility.IsDirty(settings), Is.False);
+        }
+
+        // An import callback of another tool may save the project while the mesh is written: Mixed must not stay in its settings.
+        [Test]
+        public void SavingTheProjectDuringMeshCreationKeepsForceTextOnDisk()
+        {
+            const string file = "ProjectSettings/EditorSettings.asset";
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            string before = File.ReadAllText(file), space = EditorSettings.projectGenerationRootNamespace;
+            try
+            {
+                MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", AssetDatabase.SaveAssets);
+                Assert.That(File.ReadAllText(file), Is.EqualTo(before));
+                Assert.That(EditorUtility.IsDirty(settings), Is.False);
+
+                // The callback's own setting is kept, without the mode.
+                MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", () =>
+                {
+                    EditorSettings.projectGenerationRootNamespace = "MeshSave";
+                    EditorUtility.SetDirty(settings);
+                    AssetDatabase.SaveAssets();
+                });
+                string after = File.ReadAllText(file);
+                Assert.That(after, Does.Contain("m_SerializationMode: 2"));
+                Assert.That(after, Does.Contain("MeshSave"));
+            }
+            finally
+            {
+                EditorSettings.projectGenerationRootNamespace = space;
+                EditorUtility.SetDirty(settings);
+                AssetDatabase.SaveAssets();
+            }
+        }
+
+        // Git drops bytes of a binary asset at a commit when a rule calls every asset text: those projects keep YAML meshes.
+        [TestCase("*.asset merge=unityyamlmerge eol=lf", true)]
+        [TestCase("*.cs text\n*.asset text", true)]
+        [TestCase("[attr]unity-yaml text merge=unityyamlmerge\n*.asset unity-yaml", true)]
+        [TestCase("/Assets/**/*.[aA]sset eol=crlf", true)]
+        [TestCase("*.asset -text merge=unityyamlmerge", false)]
+        [TestCase("*.asset filter=lfs diff=lfs merge=lfs -text", false)]
+        [TestCase("* text=auto eol=lf\n*.cs text eol=lf\n# *.asset text", false)]
+        [TestCase("*LightingData.asset text", false)]
+        public void GitRulesThatWouldDamageABinaryMeshAreSeen(string rules, bool damaging)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "GitRules-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, ".git"));
+                Directory.CreateDirectory(Path.Combine(root, "Assets", "Meshes"));
+                File.WriteAllText(Path.Combine(root, ".gitattributes"), rules);
+                Assert.That(GitLineEndings.MayRewrite(Path.Combine(root, "Assets", "Meshes", "Body.asset")), Is.EqualTo(damaging));
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         // Saving a mesh that is an asset already gives a new asset (a copy) and leaves the first one where it is.
