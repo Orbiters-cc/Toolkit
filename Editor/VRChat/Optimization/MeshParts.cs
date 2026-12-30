@@ -241,9 +241,9 @@ namespace Orbiters.Toolkit.Editor.VRChat.Optimization
             int over = 0, allowed = points.Length / 100, turned = 0, tolerated = points.Length / 500;
             for (int i = 0; i < points.Length; i++)
             {
-                var (distance, _) = surface.Nearest(points[i]);
+                var (distance, triangle) = surface.Nearest(points[i]);
                 if (distance > 2f * budget || distance > budget && ++over > allowed) return false;
-                if (shading && !surface.Shades(points[i], normals[i], distance, budget / 4f, vertexNormals, minDot, nearby) && ++turned > tolerated) return false;
+                if (shading && !surface.Shades(points[i], normals[i], triangle, distance, budget / 4f, vertexNormals, minDot, nearby) && ++turned > tolerated) return false;
             }
             return true;
         }
@@ -388,17 +388,21 @@ namespace Orbiters.Toolkit.Editor.VRChat.Optimization
 
             // The distance and shading checks share the nearest result. Candidates outside its slack cannot make a
             // flipped surface pass by borrowing the normal of a more distant sheet.
-            public bool Shades(Vector3 p, Vector3 n, float nearest, float slack, Vector3[] normals, float minDot, List<int> nearby)
+            public bool Shades(Vector3 p, Vector3 n, int first, float nearest, float slack, Vector3[] normals, float minDot, List<int> nearby)
             {
                 if (nearest > reach) return false;
                 float within = nearest + slack;
+                // Any matching side suffices here. Closest below still ranks all nearby sides.
+                bool Matches(int t)
+                {
+                    var point = Point(p, t, out var bary);
+                    return (point - p).magnitude <= within && Vector3.Dot(Normal(t, bary, normals), n) >= minDot;
+                }
+
+                if (first >= 0 && Matches(first)) return true;
                 bvh.TrianglesNear(p, within, nearby);
                 foreach (int triangle in nearby)
-                {
-                    int t = triangle * 3;
-                    var point = Point(p, t, out var bary);
-                    if ((point - p).magnitude <= within && Vector3.Dot(Normal(t, bary, normals), n) >= minDot) return true;
-                }
+                    if (triangle * 3 != first && Matches(triangle * 3)) return true;
                 return false;
             }
 
