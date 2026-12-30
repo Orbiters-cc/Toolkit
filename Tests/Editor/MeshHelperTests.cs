@@ -140,6 +140,76 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        // A second commit may update the base and keep every original frame. A same-count external edit
+        // or a new shape reusing a deleted one's name must still replace all of its data.
+        [Test]
+        public void KeepingShapesRequiresEveryFrameAndTheSameLayout()
+        {
+            var a = new Mesh { vertices = new[] { Vector3.zero, Vector3.up, Vector3.right, Vector3.forward }, triangles = new[] { 0, 1, 2 } };
+            var b = Object.Instantiate(a);
+            try
+            {
+                void Frames(Mesh m, string change = null)
+                {
+                    m.ClearBlendShapes();
+                    var v = new[] { Vector3.right, Vector3.zero, Vector3.zero, Vector3.zero };
+                    var n = new[] { Vector3.up, Vector3.zero, Vector3.zero, Vector3.zero };
+                    var t = new[] { Vector3.forward, Vector3.zero, Vector3.zero, Vector3.zero };
+                    string name = change == "name" ? "Other" : "Wide";
+                    m.AddBlendShapeFrame(name, 50, v, n, t);
+                    if (change == "position") v[3] = Vector3.left;
+                    if (change == "normal") n[3] = Vector3.left;
+                    if (change == "tangent") t[3] = Vector3.left;
+                    m.AddBlendShapeFrame(name, change == "weight" ? 90 : 100, v, n, t);
+                }
+                Frames(a);
+                b.vertices = new[] { Vector3.one, Vector3.up, Vector3.right, Vector3.forward };
+                Frames(b);
+                Assert.IsTrue(MeshAssets.CanKeepShapes(a, b));
+                foreach (string change in new[] { "position", "normal", "tangent", "weight", "name" })
+                {
+                    Frames(b, change);
+                    Assert.IsFalse(MeshAssets.CanKeepShapes(a, b), "Changed frame data " + change);
+                }
+                Frames(b);
+                b.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0, true, 1);
+                Assert.IsFalse(MeshAssets.CanKeepShapes(a, b));
+                b.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0);
+                Assert.IsTrue(MeshAssets.CanKeepShapes(a, b));
+                a.uv = new Vector2[4];
+                b.SetUVs(0, new Vector3[4]);
+                Assert.IsFalse(MeshAssets.CanKeepShapes(a, b));
+            }
+            finally
+            {
+                Object.DestroyImmediate(a);
+                Object.DestroyImmediate(b);
+            }
+        }
+
+        // Skipping Clear without resetting the submesh count leaves the old submesh
+        // bounds in place. Undo and redo do a full replacement and must give exactly the same mesh.
+        [Test]
+        public void KeepingFramesCopiesTheBaseAsAFullReplacementWould()
+        {
+            using var folder = new MeshSaveFolder();
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.up, Vector3.right }, triangles = new[] { 0, 1, 2 } };
+            var full = MeshAssets.Save(Object.Instantiate(mesh), folder.Folder, "Full");
+            var deltas = new[] { Vector3.forward, Vector3.zero, Vector3.zero };
+            mesh.AddBlendShapeFrame("Wide", 100, deltas, null, null);
+            var kept = MeshAssets.Save(mesh, folder.Folder, "Kept");
+            var edited = Object.Instantiate(kept);
+            edited.vertices = new[] { Vector3.one, Vector3.up, Vector3.right };
+            MeshAssets.Replace(Object.Instantiate(edited), full);
+            MeshAssets.Replace(edited, kept);
+            Assert.AreEqual(full.GetSubMesh(0).bounds, kept.GetSubMesh(0).bounds);
+            Assert.AreEqual(full.bounds, kept.bounds);
+            CollectionAssert.AreEqual(full.vertices, kept.vertices);
+            var actual = new Vector3[3];
+            kept.GetBlendShapeFrameVertices(0, 0, actual, null, null);
+            CollectionAssert.AreEqual(deltas, actual);
+        }
+
         // A part drawn through a base vertex keeps it, its indices as stored (a 16-bit mesh reaches vertices past 65535 so).
         [Test]
         public void ReplacingKeepsBaseVertices()
