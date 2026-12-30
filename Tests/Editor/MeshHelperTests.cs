@@ -164,13 +164,51 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        // A private Git root keeps the project's attributes out of these tests. Passing the provider
+        // state to the save call leaves the project's version control settings alone.
+        private sealed class MeshSaveFolder : IDisposable
+        {
+            public readonly string Folder = "Assets/ToolkitMeshSave-" + Guid.NewGuid().ToString("N");
+            public string Asset => Folder + "/Body.asset";
+
+            public MeshSaveFolder()
+            {
+                MeshAssets.EnsureFolder(Folder);
+                Directory.CreateDirectory(Folder + "/.git");
+            }
+
+            public void Dispose()
+            {
+                Directory.Delete(Folder + "/.git");
+                File.Delete(Folder + "/.gitattributes");
+                AssetDatabase.DeleteAsset(Folder);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void NewMeshesStayTextWhenVersionControlMayRewriteThem(bool gitText, bool provider)
+        {
+            var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
+            if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
+                Assert.Ignore("Needs clean Force Text settings.");
+            using var folder = new MeshSaveFolder();
+            if (gitText) File.WriteAllText(folder.Folder + "/.gitattributes", "*.asset text");
+            var saved = MeshAssets.Save(new Mesh(), folder.Folder, "Body", provider);
+            using var file = File.OpenRead(AssetDatabase.GetAssetPath(saved));
+            Assert.That(file.Length, Is.GreaterThan(0));
+            Assert.That(file.ReadByte() == '%', Is.EqualTo(gitText || provider));
+        }
+
         [Test]
         public void FailedMeshCreationRestoresTextMode()
         {
             var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
             if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
                 Assert.Ignore("Needs clean Force Text settings.");
-            Assert.Throws<InvalidOperationException>(() => MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", () =>
+            using var folder = new MeshSaveFolder();
+            Assert.Throws<InvalidOperationException>(() => MeshAssets.CreateNew(folder.Asset, false, () =>
             {
                 Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
                 throw new InvalidOperationException();
@@ -187,16 +225,22 @@ namespace Orbiters.Toolkit.Editor.Tests
             var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().Single();
             if (EditorSettings.serializationMode != SerializationMode.ForceText || EditorUtility.IsDirty(settings))
                 Assert.Ignore("Needs clean Force Text settings.");
+            using var folder = new MeshSaveFolder();
             string before = File.ReadAllText(file), space = EditorSettings.projectGenerationRootNamespace;
             try
             {
-                MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", AssetDatabase.SaveAssets);
+                MeshAssets.CreateNew(folder.Asset, false, () =>
+                {
+                    Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
+                    AssetDatabase.SaveAssets();
+                });
                 Assert.That(File.ReadAllText(file), Is.EqualTo(before));
                 Assert.That(EditorUtility.IsDirty(settings), Is.False);
 
                 // The callback's own setting is kept, without the mode.
-                MeshAssets.CreateNew("Assets/" + Guid.NewGuid() + ".asset", () =>
+                MeshAssets.CreateNew(folder.Asset, false, () =>
                 {
+                    Assert.That(EditorSettings.serializationMode, Is.EqualTo(SerializationMode.Mixed));
                     EditorSettings.projectGenerationRootNamespace = "MeshSave";
                     EditorUtility.SetDirty(settings);
                     AssetDatabase.SaveAssets();
@@ -248,10 +292,6 @@ namespace Orbiters.Toolkit.Editor.Tests
                 Assert.That(AssetDatabase.LoadAllAssetsAtPath(path), Is.EqualTo(new Object[] { saved }));
                 Assert.That(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(saved, out _, out long id), Is.True);
                 Assert.That(id, Is.EqualTo(4300000));
-                var settings = Resources.FindObjectsOfTypeAll<EditorSettings>().FirstOrDefault();
-                if (settings != null && !EditorUtility.IsDirty(settings))
-                    using (var file = System.IO.File.OpenRead(path))
-                        Assert.That(file.ReadByte(), Is.Not.EqualTo((int)'%'));
                 var again = MeshAssets.Save(saved, folder, "Body");
                 Assert.That(again, Is.Not.SameAs(saved));
                 Assert.That(AssetDatabase.GetAssetPath(saved), Is.EqualTo(folder + "/Body.asset"));

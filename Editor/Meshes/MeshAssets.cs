@@ -27,14 +27,17 @@ namespace Orbiters.Toolkit.Editor.Meshes
         /// <c>name 2.asset</c>… when that file exists already. Returns the asset: <paramref name="mesh"/> itself, or a copy
         /// of it when it is an asset already (a mesh of a model, of another file), which stays as it is.
         /// </summary>
-        public static Mesh Save(Mesh mesh, string folder, string name)
+        public static Mesh Save(Mesh mesh, string folder, string name) =>
+            Save(mesh, folder, name, UnityEditor.VersionControl.Provider.enabled);
+
+        internal static Mesh Save(Mesh mesh, string folder, string name, bool versionControlEnabled)
         {
             if (mesh == null) throw new System.ArgumentNullException(nameof(mesh));
             if (AssetDatabase.Contains(mesh)) mesh = Object.Instantiate(mesh);
             EnsureFolder(folder);
             string path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + Clean(name) + ".asset");
             mesh.name = Path.GetFileNameWithoutExtension(path);
-            CreateNew(path, () => AssetDatabase.CreateAsset(mesh, path));
+            CreateNew(path, versionControlEnabled, () => AssetDatabase.CreateAsset(mesh, path));
             AssetDatabase.SaveAssetIfDirty(mesh);
             return mesh;
         }
@@ -43,10 +46,10 @@ namespace Orbiters.Toolkit.Editor.Meshes
         // Mesh in binary with the usual file ID. Limit the switch to CreateAsset. Later edits, including
         // Replace, follow the project's setting again. Never discard pending edits of the settings.
         // Text stays where version control may take every asset for text and damage a binary one.
-        internal static void CreateNew(string path, System.Action create)
+        internal static void CreateNew(string path, bool versionControlEnabled, System.Action create)
         {
             if (EditorSettings.serializationMode != SerializationMode.ForceText || File.Exists(path)
-                || UnityEditor.VersionControl.Provider.enabled || GitLineEndings.MayRewrite(path))
+                || versionControlEnabled || GitLineEndings.MayRewrite(path))
             {
                 create();
                 return;
