@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Orbiters.Toolkit.Editor.VRChat.Attachments;
 using Orbiters.Toolkit.Storage;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -198,9 +199,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 bool stops = false;
                 try
                 {
-                    var avatar = OpenAvatar(place, avatarId);
-                    if (avatar == null) throw new SetupException("it is not in this project any more");
-                    if (!Install(avatar, items, statePath, state)) return;
+                    // While My Avatar works on it, the avatar is the one it was started on: its scene is never opened over the
+                    // one the person is in (they may have saved it under another name).
+                    var avatar = state.job != null ? Followed(id, place, avatarId, () => Save(statePath, state)) : OpenAvatar(place, avatarId);
+                    if (avatar == null && state.job == null) throw new SetupException("it is not in this project any more");
+                    if (!Install(ref avatar, place, avatarId, id, items, statePath, state)) return;
                     // Not saved (Save As cancelled): the next avatar's scene would close this one and lose it.
                     if (then.Contains("save-scene") && !EditorSceneManager.SaveScene(avatar.scene))
                         throw new SetupException("its scene was not saved, so what was added is only in the open scene: save it to keep it", stops: true);
@@ -219,7 +222,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             }
 
             if (state.last >= 0 && then.Contains("open-build-panel") && OpenAvatar(state.avatars[state.last], avatarId) is GameObject ready) OpenBuilder(ready);
-            string names = string.Join(", ", items.Select((item, i) => ((string)item["name"] ?? "Item") + (i < state.installed.Count ? " " + (string)state.installed[i]["version"] : "")));
+            string names = string.Join(", ", items.Select((item, i) => (((string)item["name"] ?? "Item") + (i < state.installed.Count ? " " + (string)state.installed[i]["version"] : "")).Trim()));
             var added = Enumerable.Range(0, state.avatars.Count).Where(i => i <= state.last && !state.failed.ContainsKey(i)).ToList();
             string message = added.Count > 0 ? $"{names} added to {string.Join(", ", added.Select(i => Called(state.avatars, i)))}." : "";
             foreach (var failure in state.failed) message += $" Not added to {Called(state.avatars, failure.Key)}: {failure.Value}.";
@@ -232,8 +235,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             Finish(path, statePath, id, state.failed.Count == 0 && added.Count > 0 ? "done" : "failed", message.Trim(), state.installed, avatars: each);
         }
 
-        // The request's items on one avatar; false while My Avatar works on one.
-        private static bool Install(GameObject avatar, List<JObject> items, string statePath, State state)
+        // The request's items on one avatar (null: not in an open scene now); false while My Avatar works on one.
+        private static bool Install(ref GameObject avatar, AvatarPlace place, string avatarId, string id, List<JObject> items, string statePath, State state)
         {
             while (state.item < items.Count)
             {
@@ -241,6 +244,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 if (state.job == null)
                 {
                     state.job = Gallery.Start(avatar, (int)item["assetId"], (string)item["version"]);
+                    SessionState.SetInt(StartedOn + id, avatar.GetInstanceID());
                     Save(statePath, state);
                     Gallery.Show(state.job);
                     return false;
@@ -248,6 +252,17 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var (status, message, version) = Gallery.Status(state.job);
                 if (status == "running") return false;
                 if (status != "done") throw new SetupException(message ?? "My Avatar could not add " + ((string)item["name"] ?? "the item") + ".");
+                // Not the very object it was started on (its scene was closed, or Unity started again): only saved and called done
+                // when it has the item. ("" was put on by hand, without a receipt: My Avatar has just found it on the open avatar.)
+                if (avatar == null || avatar.GetInstanceID() != SessionState.GetInt(StartedOn + id, 0))
+                {
+                    bool byHand = avatar != null && version == "";
+                    if (avatar == null) avatar = OpenAvatar(place, avatarId);
+                    if (avatar == null) throw new SetupException("it is not in this project any more");
+                    int asset = (int)item["assetId"];
+                    if (!byHand && !AttachmentInstaller.Installed(avatar.transform).Any(a => a && a.gallery != null && a.gallery.assetId == asset && (string.IsNullOrEmpty(version) || a.gallery.version == version)))
+                        throw new SetupException($"{(string)item["name"] ?? "The item"} is not on the avatar in {avatar.scene.name}: that scene was closed without saving it, or saved under another name. Ask again.");
+                }
                 if (state.installed.All(i => (int)i["assetId"] != (int)item["assetId"])) state.installed.Add(new JObject { ["assetId"] = (int)item["assetId"], ["version"] = version });
                 state.job = null;
                 state.item++;
@@ -316,6 +331,8 @@ namespace Orbiters.Toolkit.Editor.VRChat
             SafePaths.ReplaceFile(Path.Combine(Folder, id + ".result.json"), result.ToString(Formatting.Indented));
             File.Delete(path);
             if (File.Exists(statePath)) File.Delete(statePath);
+            SessionState.EraseInt(StartedOn + id);
+            SessionState.EraseInt(FoundAs + id);
         }
 
         private sealed class SetupException : Exception

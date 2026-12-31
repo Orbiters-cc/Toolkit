@@ -47,13 +47,41 @@ namespace Orbiters.Toolkit.Editor.VRChat
         /// <summary>The avatar, its scene opened when it is not (the person asked to save the open ones first, as Unity does); null when it is gone.</summary>
         private static GameObject OpenAvatar(AvatarPlace place, string blueprintId)
         {
-            // A scene that had no file yet may have one now.
-            GameObject Here() => InOpenScenes(blueprintId).Where(p => string.IsNullOrEmpty(place.Scene) || p.gameObject.scene.path == place.Scene).FirstOrDefault(p => place.Key == null || (place.Key.StartsWith(Unsaved, StringComparison.Ordinal) ? WhereNow(p) : KeyOf(p)) == place.Key)?.gameObject;
-            if (Here() is GameObject avatar) return avatar;
+            if (InItsScene(place, blueprintId) is GameObject avatar) return avatar;
             if (string.IsNullOrEmpty(place.Scene) || !File.Exists(place.Scene) || SceneManager.GetSceneByPath(place.Scene).isLoaded) return null;
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) throw new SetupException("the open scene was not saved", stops: true);
             EditorSceneManager.OpenScene(place.Scene, OpenSceneMode.Single);
-            return Here();
+            return InItsScene(place, blueprintId);
+        }
+
+        // The avatar at its place, in the open scenes. (A scene that had no file yet may have one now.)
+        private static GameObject InItsScene(AvatarPlace place, string blueprintId) =>
+            InOpenScenes(blueprintId).Where(p => string.IsNullOrEmpty(place.Scene) || p.gameObject.scene.path == place.Scene).FirstOrDefault(p => place.Key == null || (place.Key.StartsWith(Unsaved, StringComparison.Ordinal) ? WhereNow(p) : KeyOf(p)) == place.Key)?.gameObject;
+
+        // The object an item was started on, and the one it is since Unity started again: SessionState is this run's, as instance ids are.
+        private const string StartedOn = "Orbiters.Toolkit.SetupRequest.Avatar.", FoundAs = "Orbiters.Toolkit.SetupRequest.Found.";
+
+        /// <summary>
+        /// The avatar an item is being added to, wherever its scene was saved since (its place follows: <paramref name="moved"/>);
+        /// null when no open scene has it. Opens nothing.
+        /// </summary>
+        private static GameObject Followed(string id, AvatarPlace place, string blueprintId, Action moved)
+        {
+            foreach (string key in new[] { StartedOn, FoundAs })
+            {
+                var avatar = EditorUtility.InstanceIDToObject(SessionState.GetInt(key + id, 0)) as GameObject;
+                if (avatar == null || !avatar.scene.isLoaded) continue;
+                if (!string.IsNullOrEmpty(avatar.scene.path) && avatar.scene.path != place.Scene)
+                {
+                    place.Scene = avatar.scene.path;
+                    if (avatar.TryGetComponent<PipelineManager>(out var pipeline)) place.Key = KeyOf(pipeline);
+                    moved();
+                }
+                return avatar;
+            }
+            var found = InItsScene(place, blueprintId);
+            if (found != null) SessionState.SetInt(FoundAs + id, found.GetInstanceID());
+            return found;
         }
 
         private static IEnumerable<PipelineManager> InOpenScenes(string blueprintId) =>

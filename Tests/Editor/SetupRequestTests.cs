@@ -160,9 +160,9 @@ namespace Orbiters.Toolkit.Editor.Tests
         private sealed class FakeGallery : ProjectSetupRequests.IGalleryItems
         {
             public readonly List<string> Started = new List<string>();
-            public string Fails;
+            public string Fails, State = "done";
             public string Start(GameObject avatar, int assetId, string version) { Started.Add(avatar.name); return avatar.name; }
-            public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : ("done", null, "1.0.41");
+            public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : (State, null, "1.0.41");
             public void Show(string job) { }
         }
 
@@ -243,6 +243,67 @@ namespace Orbiters.Toolkit.Editor.Tests
                 foreach (var scene in scenes) EditorSceneManager.CloseScene(scene, true);
                 AssetDatabase.DeleteAsset(folder);
                 sandbox.End();
+            }
+        }
+
+        // While My Avatar waits for an answer the person saves the scene under another name, then opens the first one again: the
+        // scene they are in is left alone, and the item is only saved and called done where it is.
+        [UnityTest]
+        public IEnumerator ASceneSavedUnderAnotherNameMeanwhileIsFollowed([Values(false, true)] bool closed)
+        {
+            const string avatarId = "avtr_00000000-1317-4000-8000-000000000001";
+            string folder = "Assets/__OrbitersSetupTest-" + Guid.NewGuid().ToString("N"), requestId = "test-" + Guid.NewGuid().ToString("N");
+            AssetDatabase.CreateFolder("Assets", folder.Substring(7));
+            ProjectSetupRequests.TestFolder = Path.Combine(Path.GetTempPath(), "OrbitersSetupTest-" + Guid.NewGuid().ToString("N"));
+            string request = Path.Combine(ProjectSetupRequests.Folder, requestId + ".json"), result = Path.Combine(ProjectSetupRequests.Folder, requestId + ".result.json");
+            var gallery = ProjectSetupRequests.Gallery; var ask = ProjectSetupRequests.Ask;
+            var fake = new FakeGallery { State = "running" };
+            string first = folder + "/First.unity", second = folder + "/Second.unity";
+            File.WriteAllText(first, "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &1\nOcclusionCullingSettings:\n  m_ObjectHideFlags: 0\n");
+            AssetDatabase.ImportAsset(first);
+            var scene = EditorSceneManager.OpenScene(first, OpenSceneMode.Additive);
+            try
+            {
+                var avatar = new GameObject("Canine"); avatar.AddComponent<PipelineManager>().blueprintId = avatarId;
+                SceneManager.MoveGameObjectToScene(avatar, scene);
+                EditorSceneManager.SaveScene(scene);
+                var finding = ProjectSetupRequests.FindAvatars(avatarId, "?");
+                while (!finding.IsCompleted) yield return null;
+                Directory.CreateDirectory(ProjectSetupRequests.Folder);
+                File.WriteAllText(request, new JObject
+                {
+                    ["schema"] = 1, ["id"] = requestId, ["server"] = Here, ["avatar"] = new JObject { ["id"] = avatarId, ["name"] = "Canine" },
+                    ["items"] = new JArray(new JObject { ["kind"] = "gallery", ["assetId"] = 30, ["name"] = "N4N0" }), ["then"] = new JArray("save-scene"),
+                }.ToString());
+                ProjectSetupRequests.Gallery = fake; ProjectSetupRequests.Ask = (_, __) => { };
+                ProjectSetupRequests.Answer(request, requestId, true, finding.Result);
+                for (int i = 0; i < 3; i++) ProjectSetupRequests.Tick();
+                Assert.AreEqual(1, fake.Started.Count);
+
+                EditorSceneManager.SaveScene(scene, second);
+                // (Closed before the next look: where it was saved is not known then.)
+                if (!closed) ProjectSetupRequests.Tick();
+                Assert.IsTrue(avatar && SceneManager.GetSceneByPath(second).isLoaded && !SceneManager.GetSceneByPath(first).isLoaded, "the person's scene stays");
+                new GameObject("N4N0").transform.SetParent(avatar.transform);
+                if (closed)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                    scene = EditorSceneManager.OpenScene(first, OpenSceneMode.Additive);
+                }
+                fake.State = "done";
+                for (int i = 0; i < 4 && !File.Exists(result); i++) ProjectSetupRequests.Tick();
+                var said = JObject.Parse(File.ReadAllText(result));
+                Assert.AreEqual(closed ? "failed" : "done", (string)said["status"], (string)said["message"]);
+                StringAssert.DoesNotContain("m_Name: N4N0", File.ReadAllText(first));
+                if (!closed) StringAssert.Contains("m_Name: N4N0", File.ReadAllText(second));
+            }
+            finally
+            {
+                ProjectSetupRequests.Gallery = gallery; ProjectSetupRequests.Ask = ask;
+                if (Directory.Exists(ProjectSetupRequests.TestFolder)) Directory.Delete(ProjectSetupRequests.TestFolder, true);
+                ProjectSetupRequests.TestFolder = null;
+                if (scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
+                AssetDatabase.DeleteAsset(folder);
             }
         }
 
