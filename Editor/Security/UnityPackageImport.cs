@@ -24,10 +24,11 @@ namespace Orbiters.Toolkit.Editor
 
         // For the import that follows in the same call.
         private static bool atOnce;
-        // Unity's own, not public: ImportPackage unpacks for some frames first, in which a file can still be edited. Null: that one.
-        private static readonly Func<string, bool> Immediately = (Func<string, bool>)typeof(AssetDatabase)
-            .GetMethod("ImportPackageImmediately", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public, null, new[] { typeof(string) }, null)
-            ?.CreateDelegate(typeof(Func<string, bool>));
+        // Unity's own, not public: ImportPackage unpacks for some frames first, in which a file can still be edited. Null, where Unity
+        // has it in no such form: that one.
+        private static readonly Func<string, bool> Immediately = typeof(AssetDatabase)
+            .GetMethod("ImportPackageImmediately", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public, null, new[] { typeof(string) }, null) is MethodInfo method
+            ? Delegate.CreateDelegate(typeof(Func<string, bool>), method, throwOnBindFailure: false) as Func<string, bool> : null;
 
         // An isolated queue lets tests exercise scheduling, failures and cancellation without importing project files.
         internal sealed class Queue
