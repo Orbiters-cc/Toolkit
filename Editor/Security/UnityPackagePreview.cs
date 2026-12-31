@@ -67,7 +67,9 @@ namespace Orbiters.Toolkit.Editor
                     if (!string.IsNullOrEmpty(projectPath) && !projectPath.StartsWith("Assets/", StringComparison.Ordinal)) { preview.Skipped.Add(projectPath); continue; }
                     var change = new Change { Guid = entry.Guid, PackagePath = entry.Path, ProjectPath = string.IsNullOrEmpty(projectPath) ? entry.Path : projectPath };
                     // Another asset at the package's path, under its own GUID: Unity writes over that one.
-                    if (string.IsNullOrEmpty(projectPath) && File.Exists(Path.Combine(root, entry.Path))) projectPath = entry.Path;
+                    // (Of a file deleted since, Unity may still say where it was.)
+                    bool there = !string.IsNullOrEmpty(projectPath) && (File.Exists(Path.Combine(root, projectPath)) || Directory.Exists(Path.Combine(root, projectPath)));
+                    if (!there && File.Exists(Path.Combine(root, entry.Path))) change.ProjectPath = projectPath = entry.Path;
                     string file = string.IsNullOrEmpty(projectPath) ? null : Path.Combine(root, projectPath);
                     if (file == null || folders.Contains(projectPath) || (!File.Exists(file) && !Directory.Exists(file))) { preview.Added.Add(change); continue; }
                     // A folder record has no content to replace.
