@@ -11,7 +11,7 @@ namespace Orbiters.Toolkit.Armature
 
     /// <summary>
     /// Bone naming conventions of VRChat bases and clothing: Unity/VRChat, Mixamo, Blender/Rigify, VRoid, Rexouium,
-    /// 3ds Max Biped and Unreal. Names are read as words ("upper_arm.L" = upper, arm, L; "LeftUpLeg" = Left, Up, Leg),
+    /// 3ds Max Biped, Unreal and MikuMikuDance (Japanese: "左腕", "上半身2", "右親指０"). Names are read as words ("upper_arm.L" = upper, arm, L; "LeftUpLeg" = Left, Up, Leg),
     /// so props named after a body part ("ArmBand.L", "HeadAccessory", "Hand_Target") are never taken for that part.
     /// </summary>
     public static class BoneNames
@@ -30,7 +30,11 @@ namespace Orbiters.Toolkit.Armature
         // Mixamo without namespace: LeftUpLeg (thigh) > LeftLeg (shin); elsewhere "Left leg" / "Leg_L" is the thigh.
         private static readonly Regex MixamoLeg = new Regex(@"(^|[^A-Za-z])(Left|Right)Leg$");
         private static readonly HashSet<string> RigPrefixes = new HashSet<string> { "j", "adj", "bip", "def", "mixamorig", "cc", "valve", "biped" };
-        private static readonly HashSet<string> FingerWords = new HashSet<string> { "thumb", "index", "middle", "ring", "little", "pinky", "pinkie" };
+        private static readonly HashSet<string> FingerWords = new HashSet<string> 
+        {
+            "thumb", "index", "middle", "ring", "little", "pinky", "pinkie",
+            "親指", "人指", "人差指", "人差し指", "人さし指", "中指", "薬指", "小指"
+        };
         private static readonly HashSet<string> FingerFiller = new HashSet<string> { "f", "hand", "finger", "fingers" };
         private static readonly string[] Segments = { "proximal", "intermediate", "distal" };
 
@@ -42,6 +46,8 @@ namespace Orbiters.Toolkit.Armature
             ["upperchest"] = HumanBodyBones.UpperChest, ["chestup"] = HumanBodyBones.UpperChest, ["upchest"] = HumanBodyBones.UpperChest, ["chestupper"] = HumanBodyBones.UpperChest,
             ["neck"] = HumanBodyBones.Neck, ["head"] = HumanBodyBones.Head,
             ["jaw"] = HumanBodyBones.Jaw, ["mandible"] = HumanBodyBones.Jaw,
+            ["下半身"] = HumanBodyBones.Hips, ["腰"] = HumanBodyBones.Hips, ["上半身"] = HumanBodyBones.Spine, ["胸"] = HumanBodyBones.Chest,
+            ["首"] = HumanBodyBones.Neck, ["頭"] = HumanBodyBones.Head, ["顎"] = HumanBodyBones.Jaw, ["あご"] = HumanBodyBones.Jaw,
         };
 
         // Left bone of each sided part; the right one is the next enum value except for fingers (handled apart).
@@ -56,6 +62,14 @@ namespace Orbiters.Toolkit.Armature
             ["foot"] = HumanBodyBones.LeftFoot, ["ankle"] = HumanBodyBones.LeftFoot,
             ["toe"] = HumanBodyBones.LeftToes, ["toes"] = HumanBodyBones.LeftToes, ["toebase"] = HumanBodyBones.LeftToes, ["ball"] = HumanBodyBones.LeftToes,
             ["eye"] = HumanBodyBones.LeftEye, ["faceeye"] = HumanBodyBones.LeftEye,
+            // MikuMikuDance: 足 is the whole leg from the thigh on, 足首 the foot.
+            ["肩"] = HumanBodyBones.LeftShoulder, ["腕"] = HumanBodyBones.LeftUpperArm, ["上腕"] = HumanBodyBones.LeftUpperArm,
+            ["ひじ"] = HumanBodyBones.LeftLowerArm, ["肘"] = HumanBodyBones.LeftLowerArm, ["前腕"] = HumanBodyBones.LeftLowerArm,
+            ["手首"] = HumanBodyBones.LeftHand, ["手"] = HumanBodyBones.LeftHand,
+            ["足"] = HumanBodyBones.LeftUpperLeg, ["もも"] = HumanBodyBones.LeftUpperLeg, ["太もも"] = HumanBodyBones.LeftUpperLeg,
+            ["ひざ"] = HumanBodyBones.LeftLowerLeg, ["膝"] = HumanBodyBones.LeftLowerLeg, ["すね"] = HumanBodyBones.LeftLowerLeg,
+            ["足首"] = HumanBodyBones.LeftFoot, ["つま先"] = HumanBodyBones.LeftToes, ["爪先"] = HumanBodyBones.LeftToes,
+            ["目"] = HumanBodyBones.LeftEye, ["眼"] = HumanBodyBones.LeftEye,
         };
 
         /// <summary>Drops a "namespace:" prefix, lowercases and drops ' ', '_', '.' and '-': "mixamorig:Left_Arm" = "leftarm".</summary>
@@ -188,7 +202,10 @@ namespace Orbiters.Toolkit.Armature
                 if (number != null)
                 {
                     if (segment != 0) return false;
-                    segment = int.Parse(number);
+                    // MikuMikuDance counts the thumb from 0 (左親指０, １, ２), the other fingers from 1.
+                    segment = int.Parse(number) + (finger == "親指" ? 1 : 0);
+                    // Its other fingers' 0 is the bone in the palm.
+                    if (segment == 0 && finger[0] > '\u3000') return false;
                 }
                 if (copy > 0)
                 {
@@ -213,6 +230,7 @@ namespace Orbiters.Toolkit.Armature
                 else if (key == "spine" && number.Length == 1 && (value == 1 || value == 2))
                     bone = value == 1 ? HumanBodyBones.Chest : HumanBodyBones.UpperChest;
                 else if (key == "neck" && value == 1) bone = HumanBodyBones.Neck;
+                else if (key == "上半身" && (value == 2 || value == 3)) bone = value == 2 ? HumanBodyBones.Chest : HumanBodyBones.UpperChest;
                 else return false;
                 return true;
             }
@@ -259,13 +277,15 @@ namespace Orbiters.Toolkit.Armature
 
         private static HumanBodyBones Finger(string finger, BodySide side, int segment)
         {
-            int index = finger == "thumb" ? 0 : finger == "index" ? 1 : finger == "middle" ? 2 : finger == "ring" ? 3 : 4;
+            int index = finger == "thumb" || finger == "親指" ? 0
+                : finger == "index" || finger.StartsWith("人", StringComparison.Ordinal) ? 1
+                : finger == "middle" || finger == "中指" ? 2 : finger == "ring" || finger == "薬指" ? 3 : 4;
             var first = side == BodySide.Left ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal;
             return first + index * 3 + (segment - 1);
         }
 
-        private static bool IsLeft(string word) => word == "l" || word == "left";
-        private static bool IsRight(string word) => word == "r" || word == "right";
+        private static bool IsLeft(string word) => word == "l" || word == "left" || word == "左";
+        private static bool IsRight(string word) => word == "r" || word == "right" || word == "右";
 
         private static bool IsNumber(string word)
         {
@@ -275,6 +295,8 @@ namespace Orbiters.Toolkit.Armature
 
         private static string Swap(string side)
         {
+            if (side == "左") return "右";
+            if (side == "右") return "左";
             var lower = side.ToLowerInvariant();
             var other = lower == "left" ? "right" : lower == "right" ? "left" : lower == "l" ? "r" : "l";
             if (side == side.ToUpperInvariant()) return other.ToUpperInvariant();
@@ -284,7 +306,7 @@ namespace Orbiters.Toolkit.Armature
         private static int NameStart(string name) => name.LastIndexOf(':') + 1;
 
         // Words of a name: split at separators, lower-to-upper case changes ("LeftArm"), the last capital of a capital
-        // run ("LArm", "EarRT") and letter-digit changes ("Spine1").
+        // run ("LArm", "EarRT"), letter-digit changes ("Spine1") and around 左 and 右 ("左腕"). Full-width digits read as digits.
         private static List<Token> Tokenize(string name, int start)
         {
             var tokens = new List<Token>();
@@ -294,14 +316,24 @@ namespace Orbiters.Toolkit.Armature
                 if (!char.IsLetterOrDigit(name[i])) { i++; continue; }
                 int begin = i++;
                 while (i < name.Length && char.IsLetterOrDigit(name[i]) && !Boundary(name, i)) i++;
-                tokens.Add(new Token(begin, i - begin, name.Substring(begin, i - begin).ToLowerInvariant()));
+                tokens.Add(new Token(begin, i - begin, Words(name, begin, i - begin)));
             }
             return tokens;
+        }
+
+        private static string Words(string name, int start, int length)
+        {
+            string text = name.Substring(start, length).ToLowerInvariant();
+            if (text[0] < '\uFF10' || text[0] > '\uFF19') return text;
+            var digits = text.ToCharArray();
+            for (int i = 0; i < digits.Length; i++) if (digits[i] >= '\uFF10' && digits[i] <= '\uFF19') digits[i] = (char)(digits[i] - '\uFF10' + '0');
+            return new string(digits);
         }
 
         private static bool Boundary(string name, int i)
         {
             char previous = name[i - 1], current = name[i];
+            if (previous == '左' || previous == '右' || current == '左' || current == '右') return true;
             if (char.IsDigit(previous) != char.IsDigit(current)) return true;
             if (char.IsLower(previous) && char.IsUpper(current)) return true;
             return char.IsUpper(previous) && char.IsUpper(current) && i + 1 < name.Length && char.IsLower(name[i + 1]);

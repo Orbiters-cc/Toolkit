@@ -1,5 +1,13 @@
 # Orbiters Toolkit
 
+## 0.5.45 — 2026-12-31
+
+- **Japanese bone names are recognised** ("左腕", "上半身2", "右親指０", as MikuMikuDance models and some clothing name them): fitting,
+  mirroring and attaching find the body's bones and their sides on such armatures.
+- A set-up asked for by Orbiters - N4N0 stays with its avatar when the scene is saved under another name, and says "done" only when the
+  avatar has the item.
+- The files a package would replace are found more exactly, and none can be edited between that check and its import.
+
 ## 0.5.44 — 2026-12-31
 
 - **A package that could not be installed now says why.** The note only said that VPM could not install it; it now adds VPM's own reason

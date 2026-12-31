@@ -103,6 +103,29 @@ public sealed class BoneMatcherTests
     [TestCase("neck_01", HumanBodyBones.Neck)]
     [TestCase("ball_l", HumanBodyBones.LeftToes)]
     [TestCase("CC_Base_L_Thigh", HumanBodyBones.LeftUpperLeg)]
+    [TestCase("下半身", HumanBodyBones.Hips)]
+    [TestCase("上半身", HumanBodyBones.Spine)]
+    [TestCase("上半身2", HumanBodyBones.Chest)]
+    [TestCase("上半身３", HumanBodyBones.UpperChest)]
+    [TestCase("首", HumanBodyBones.Neck)]
+    [TestCase("頭", HumanBodyBones.Head)]
+    [TestCase("左肩", HumanBodyBones.LeftShoulder)]
+    [TestCase("右腕", HumanBodyBones.RightUpperArm)]
+    [TestCase("腕.R", HumanBodyBones.RightUpperArm)]
+    [TestCase("左ひじ", HumanBodyBones.LeftLowerArm)]
+    [TestCase("右手首", HumanBodyBones.RightHand)]
+    [TestCase("左足", HumanBodyBones.LeftUpperLeg)]
+    [TestCase("右ひざ", HumanBodyBones.RightLowerLeg)]
+    [TestCase("左足首", HumanBodyBones.LeftFoot)]
+    [TestCase("右つま先", HumanBodyBones.RightToes)]
+    [TestCase("左目", HumanBodyBones.LeftEye)]
+    [TestCase("左親指０", HumanBodyBones.LeftThumbProximal)]
+    [TestCase("右親指２", HumanBodyBones.RightThumbDistal)]
+    [TestCase("左人指１", HumanBodyBones.LeftIndexProximal)]
+    [TestCase("右人差指3", HumanBodyBones.RightIndexDistal)]
+    [TestCase("左中指２", HumanBodyBones.LeftMiddleIntermediate)]
+    [TestCase("右薬指１", HumanBodyBones.RightRingProximal)]
+    [TestCase("左小指３", HumanBodyBones.LeftLittleDistal)]
     public void InfersHumanoidBone(string name, HumanBodyBones expected)
     {
         Assert.True(BoneNames.TryInferHumanoid(name, out var bone), name);
@@ -153,6 +176,18 @@ public sealed class BoneMatcherTests
     [TestCase("Eye")]
     [TestCase("Hips_L")]
     [TestCase("")]
+    [TestCase("センター")]
+    [TestCase("両目")]
+    [TestCase("左足ＩＫ")]
+    [TestCase("左つま先ＩＫ")]
+    [TestCase("左腕捩")]
+    [TestCase("左手捩1")]
+    [TestCase("左足D")]
+    [TestCase("右肩P")]
+    [TestCase("左親指先")]
+    [TestCase("左人指０")]
+    [TestCase("左右")]
+    [TestCase("腕")]
     public void LeavesNonHumanoidNames(string name)
     {
         Assert.False(BoneNames.TryInferHumanoid(name, out var bone), $"{name} inferred as {bone}");
@@ -181,6 +216,9 @@ public sealed class BoneMatcherTests
     [TestCase("BR Tentacle Base", BodySide.None, null)]
     [TestCase("Leftover", BodySide.None, null)]
     [TestCase("L_R_Strap", BodySide.None, null)]
+    [TestCase("左腕", BodySide.Left, "右腕")]
+    [TestCase("右親指０", BodySide.Right, "左親指０")]
+    [TestCase("左右", BodySide.None, null)]
     public void ReadsAndMirrorsSides(string name, BodySide side, string mirrored)
     {
         Assert.AreEqual(side, BoneNames.Side(name), name);
