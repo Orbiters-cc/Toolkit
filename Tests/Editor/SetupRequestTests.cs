@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using Orbiters.Toolkit.Editor.VRChat;
+using Orbiters.Toolkit.VRChat;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -161,7 +162,13 @@ namespace Orbiters.Toolkit.Editor.Tests
         {
             public readonly List<string> Started = new List<string>();
             public string Fails, State = "done";
-            public string Start(GameObject avatar, int assetId, string version) { Started.Add(avatar.name); return avatar.name; }
+            public string Start(GameObject avatar, int assetId, string version)
+            {
+                Started.Add(avatar.name);
+                var item = new GameObject("Placed"); item.transform.SetParent(avatar.transform, false);
+                item.AddComponent<OrbitersAttachment>().gallery = new OrbitersAttachment.GalleryReceipt { assetId = assetId, version = "1.0.41" };
+                return avatar.name;
+            }
             public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : (State, null, "1.0.41");
             public void Show(string job) { }
         }
@@ -303,6 +310,116 @@ namespace Orbiters.Toolkit.Editor.Tests
                 if (Directory.Exists(ProjectSetupRequests.TestFolder)) Directory.Delete(ProjectSetupRequests.TestFolder, true);
                 ProjectSetupRequests.TestFolder = null;
                 if (scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        // The request went on to its second avatar after Unity started again: with that one's scene closed, the first one's is
+        // not taken for it (it has the item already), nor saved with what the person is doing there.
+        [UnityTest]
+        public IEnumerator TheNextAvatarIsNotTakenForTheOneBefore()
+        {
+            const string avatarId = "avtr_00000000-1317-4000-8000-000000000002";
+            using (var asked = new Asked(avatarId, "First", "Second"))
+            {
+                yield return asked.Answered();
+                // Unity's objects are others after a start: what this run knew of the first one is gone.
+                SessionState.EraseInt("Orbiters.Toolkit.SetupRequest.Avatar." + asked.Id);
+                ProjectSetupRequests.Tick();
+                asked.Gallery.State = "done";
+                ProjectSetupRequests.Tick();
+                asked.Gallery.State = "running";
+                for (int i = 0; i < 2; i++) ProjectSetupRequests.Tick();
+                CollectionAssert.AreEqual(new[] { "First", "Second" }, asked.Gallery.Started);
+
+                EditorSceneManager.SaveScene(asked.Scenes[1]);
+                EditorSceneManager.CloseScene(asked.Scenes[1], true);
+                var mine = new GameObject("Unsaved work"); SceneManager.MoveGameObjectToScene(mine, asked.Scenes[0]);
+                ProjectSetupRequests.Tick();
+                Assert.AreEqual(asked.Path("Second"), (string)asked.State["avatars"][1]["Scene"]);
+                asked.Scenes[1] = EditorSceneManager.OpenScene(asked.Path("Second"), OpenSceneMode.Additive);
+                asked.Gallery.State = "done";
+                var said = asked.Result();
+                Assert.AreEqual("done", (string)said["status"], (string)said["message"]);
+                StringAssert.DoesNotContain("Unsaved work", File.ReadAllText(asked.Path("First")));
+            }
+        }
+
+        // The item was undone between My Avatar's end and the next look: not done, and that scene is not saved.
+        [UnityTest]
+        public IEnumerator AnItemThatIsNotOnTheAvatarAnyMoreIsNotDone()
+        {
+            using (var asked = new Asked("avtr_00000000-1317-4000-8000-000000000003", "First"))
+            {
+                yield return asked.Answered();
+                foreach (var item in asked.Scenes[0].GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<OrbitersAttachment>())) UnityEngine.Object.DestroyImmediate(item.gameObject);
+                var mine = new GameObject("Unsaved work"); SceneManager.MoveGameObjectToScene(mine, asked.Scenes[0]);
+                asked.Gallery.State = "done";
+                var said = asked.Result();
+                Assert.AreEqual("failed", (string)said["status"]);
+                StringAssert.Contains("is not on the avatar", (string)said["message"]);
+                StringAssert.DoesNotContain("Unsaved work", File.ReadAllText(asked.Path("First")));
+            }
+        }
+
+        // A request for an avatar in saved scenes of the test's own, one each, all open; My Avatar is at work on the first once answered.
+        private sealed class Asked : IDisposable
+        {
+            public readonly FakeGallery Gallery = new FakeGallery { State = "running" };
+            public readonly List<Scene> Scenes = new List<Scene>();
+            public readonly string Id = "test-" + Guid.NewGuid().ToString("N");
+            private readonly string avatarId, folder = "Assets/__OrbitersSetupTest-" + Guid.NewGuid().ToString("N");
+            private readonly ProjectSetupRequests.IGalleryItems gallery = ProjectSetupRequests.Gallery;
+            private readonly Action<string, string> ask = ProjectSetupRequests.Ask;
+
+            public Asked(string avatarId, params string[] scenes)
+            {
+                this.avatarId = avatarId;
+                AssetDatabase.CreateFolder("Assets", folder.Substring(7));
+                ProjectSetupRequests.TestFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OrbitersSetupTest-" + Guid.NewGuid().ToString("N"));
+                foreach (string name in scenes)
+                {
+                    File.WriteAllText(Path(name), "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &1\nOcclusionCullingSettings:\n  m_ObjectHideFlags: 0\n");
+                    AssetDatabase.ImportAsset(Path(name));
+                    var scene = EditorSceneManager.OpenScene(Path(name), OpenSceneMode.Additive); Scenes.Add(scene);
+                    var avatar = new GameObject(name); avatar.AddComponent<PipelineManager>().blueprintId = avatarId;
+                    SceneManager.MoveGameObjectToScene(avatar, scene);
+                    EditorSceneManager.SaveScene(scene);
+                }
+            }
+
+            public string Path(string scene) => folder + "/" + scene + ".unity";
+            private string At(string end) => System.IO.Path.Combine(ProjectSetupRequests.Folder, Id + end);
+            public JObject State => JObject.Parse(File.ReadAllText(At(".state.json")));
+
+            public IEnumerator Answered()
+            {
+                var finding = ProjectSetupRequests.FindAvatars(avatarId, "?");
+                while (!finding.IsCompleted) yield return null;
+                Directory.CreateDirectory(ProjectSetupRequests.Folder);
+                File.WriteAllText(At(".json"), new JObject
+                {
+                    ["schema"] = 1, ["id"] = Id, ["server"] = Here, ["avatar"] = new JObject { ["id"] = avatarId, ["name"] = "Canine" },
+                    ["items"] = new JArray(new JObject { ["kind"] = "gallery", ["assetId"] = 30, ["name"] = "N4N0" }), ["then"] = new JArray("save-scene"),
+                }.ToString());
+                ProjectSetupRequests.Gallery = Gallery; ProjectSetupRequests.Ask = (_, __) => { };
+                ProjectSetupRequests.Answer(At(".json"), Id, true, finding.Result.OrderBy(p => p.Scene));
+                for (int i = 0; i < 3; i++) ProjectSetupRequests.Tick();
+                Assert.AreEqual(1, Gallery.Started.Count);
+            }
+
+            public JObject Result()
+            {
+                for (int i = 0; i < 4 && !File.Exists(At(".result.json")); i++) ProjectSetupRequests.Tick();
+                return JObject.Parse(File.ReadAllText(At(".result.json")));
+            }
+
+            public void Dispose()
+            {
+                ProjectSetupRequests.Gallery = gallery; ProjectSetupRequests.Ask = ask;
+                if (Directory.Exists(ProjectSetupRequests.TestFolder)) Directory.Delete(ProjectSetupRequests.TestFolder, true);
+                ProjectSetupRequests.TestFolder = null;
+                foreach (var scene in Scenes) if (scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
                 AssetDatabase.DeleteAsset(folder);
             }
         }

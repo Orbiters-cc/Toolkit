@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -15,9 +16,18 @@ namespace Orbiters.Toolkit.Editor
         /// Call on the editor thread. Queued cancellation prevents import; cancellation after import starts waits for Unity
         /// to finish before releasing the next caller. Persist a queued job before calling, and advance its recovery cursor
         /// in <paramref name="starting"/> only: scripts may reload the domain while other jobs are still queued.
+        /// With it Unity writes the files at once, not some frames later: what it found of the project's files holds
+        /// until they are replaced (it may throw to prevent that).
         /// </summary>
         public static Task ImportAsync(string path, CancellationToken cancellation = default, Action starting = null) =>
-            Imports.ImportAsync(path, cancellation, starting);
+            Imports.ImportAsync(path, cancellation, starting == null ? starting : () => { atOnce = false; starting(); atOnce = true; });
+
+        // For the import that follows in the same call.
+        private static bool atOnce;
+        // Unity's own, not public: ImportPackage unpacks for some frames first, in which a file can still be edited. Null: that one.
+        private static readonly Func<string, bool> Immediately = (Func<string, bool>)typeof(AssetDatabase)
+            .GetMethod("ImportPackageImmediately", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public, null, new[] { typeof(string) }, null)
+            ?.CreateDelegate(typeof(Func<string, bool>));
 
         // An isolated queue lets tests exercise scheduling, failures and cancellation without importing project files.
         internal sealed class Queue
@@ -54,7 +64,12 @@ namespace Orbiters.Toolkit.Editor
             try
             {
                 ImportFolders.Ensure();
-                AssetDatabase.ImportPackage(path, false);
+                bool now = atOnce && Immediately != null;
+                atOnce = false;
+                if (!now) AssetDatabase.ImportPackage(path, false);
+                // (Its events come within the call; these are for a version without them.)
+                else if (Immediately(path)) done.TrySetResult(true);
+                else done.TrySetException(new InvalidOperationException("Unity could not import " + Path.GetFileName(path)));
                 await done.Task;
             }
             finally

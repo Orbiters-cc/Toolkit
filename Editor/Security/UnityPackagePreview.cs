@@ -28,7 +28,10 @@ namespace Orbiters.Toolkit.Editor
 
         /// <summary>New files.</summary>
         public readonly List<Change> Added = new List<Change>();
-        /// <summary>Files the project has with other content or other import settings (<see cref="Change.SettingsOnly"/>): importing replaces them.</summary>
+        /// <summary>
+        /// Files the project has with other content or other import settings (<see cref="Change.SettingsOnly"/>), by their GUID or,
+        /// under another GUID, at the package's path: importing replaces them.
+        /// </summary>
         public readonly List<Change> Replaced = new List<Change>();
         /// <summary>Files the project already has with the same content and import settings.</summary>
         public readonly List<Change> Unchanged = new List<Change>();
@@ -63,6 +66,8 @@ namespace Orbiters.Toolkit.Editor
                     // Unity writes an entry to the asset holding its GUID, wherever it is: a VPM package file stays as it is.
                     if (!string.IsNullOrEmpty(projectPath) && !projectPath.StartsWith("Assets/", StringComparison.Ordinal)) { preview.Skipped.Add(projectPath); continue; }
                     var change = new Change { Guid = entry.Guid, PackagePath = entry.Path, ProjectPath = string.IsNullOrEmpty(projectPath) ? entry.Path : projectPath };
+                    // Another asset at the package's path, under its own GUID: Unity writes over that one.
+                    if (string.IsNullOrEmpty(projectPath) && File.Exists(Path.Combine(root, entry.Path))) projectPath = entry.Path;
                     string file = string.IsNullOrEmpty(projectPath) ? null : Path.Combine(root, projectPath);
                     if (file == null || folders.Contains(projectPath) || (!File.Exists(file) && !Directory.Exists(file))) { preview.Added.Add(change); continue; }
                     // A folder record has no content to replace.

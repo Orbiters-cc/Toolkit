@@ -215,6 +215,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                     stops = (ex as SetupException)?.Stops == true;
                     if (!(ex is SetupException)) Debug.LogException(ex);
                 }
+                Forget(id);
                 state.at = stops ? state.avatars.Count : state.at + 1;
                 state.item = 0;
                 state.job = null;
@@ -244,6 +245,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 if (state.job == null)
                 {
                     state.job = Gallery.Start(avatar, (int)item["assetId"], (string)item["version"]);
+                    Forget(id);
                     SessionState.SetInt(StartedOn + id, avatar.GetInstanceID());
                     Save(statePath, state);
                     Gallery.Show(state.job);
@@ -252,17 +254,14 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var (status, message, version) = Gallery.Status(state.job);
                 if (status == "running") return false;
                 if (status != "done") throw new SetupException(message ?? "My Avatar could not add " + ((string)item["name"] ?? "the item") + ".");
-                // Not the very object it was started on (its scene was closed, or Unity started again): only saved and called done
-                // when it has the item. ("" was put on by hand, without a receipt: My Avatar has just found it on the open avatar.)
-                if (avatar == null || avatar.GetInstanceID() != SessionState.GetInt(StartedOn + id, 0))
-                {
-                    bool byHand = avatar != null && version == "";
-                    if (avatar == null) avatar = OpenAvatar(place, avatarId);
-                    if (avatar == null) throw new SetupException("it is not in this project any more");
-                    int asset = (int)item["assetId"];
-                    if (!byHand && !AttachmentInstaller.Installed(avatar.transform).Any(a => a && a.gallery != null && a.gallery.assetId == asset && (string.IsNullOrEmpty(version) || a.gallery.version == version)))
-                        throw new SetupException($"{(string)item["name"] ?? "The item"} is not on the avatar in {avatar.scene.name}: that scene was closed without saving it, or saved under another name. Ask again.");
-                }
+                // Only saved and called done when the avatar has the item now: it may have been undone since, or the scene opened again
+                // without saving it. ("" was put on by hand, without a receipt: My Avatar has just found it on the open avatar.)
+                bool byHand = avatar != null && version == "";
+                if (avatar == null) avatar = OpenAvatar(place, avatarId);
+                if (avatar == null) throw new SetupException("it is not in this project any more");
+                int asset = (int)item["assetId"];
+                if (!byHand && !AttachmentInstaller.Installed(avatar.transform).Any(a => a && a.gallery != null && a.gallery.assetId == asset && (string.IsNullOrEmpty(version) || N4N0Installer.CompareVersions(a.gallery.version, version) >= 0)))
+                    throw new SetupException($"{(string)item["name"] ?? "The item"} is not on the avatar in {avatar.scene.name}: it was undone, or that scene was closed without saving it or saved under another name. Ask again.");
                 if (state.installed.All(i => (int)i["assetId"] != (int)item["assetId"])) state.installed.Add(new JObject { ["assetId"] = (int)item["assetId"], ["version"] = version });
                 state.job = null;
                 state.item++;
@@ -331,8 +330,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
             SafePaths.ReplaceFile(Path.Combine(Folder, id + ".result.json"), result.ToString(Formatting.Indented));
             File.Delete(path);
             if (File.Exists(statePath)) File.Delete(statePath);
-            SessionState.EraseInt(StartedOn + id);
-            SessionState.EraseInt(FoundAs + id);
+            Forget(id);
         }
 
         private sealed class SetupException : Exception

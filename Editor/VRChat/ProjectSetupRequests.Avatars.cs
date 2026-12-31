@@ -61,6 +61,13 @@ namespace Orbiters.Toolkit.Editor.VRChat
         // The object an item was started on, and the one it is since Unity started again: SessionState is this run's, as instance ids are.
         private const string StartedOn = "Orbiters.Toolkit.SetupRequest.Avatar.", FoundAs = "Orbiters.Toolkit.SetupRequest.Found.";
 
+        // Once an item is done: the next one's avatar is another.
+        private static void Forget(string id)
+        {
+            SessionState.EraseInt(StartedOn + id);
+            SessionState.EraseInt(FoundAs + id);
+        }
+
         /// <summary>
         /// The avatar an item is being added to, wherever its scene was saved since (its place follows: <paramref name="moved"/>);
         /// null when no open scene has it. Opens nothing.
