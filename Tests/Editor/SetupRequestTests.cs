@@ -424,6 +424,45 @@ namespace Orbiters.Toolkit.Editor.Tests
             }
         }
 
+        // Taken back by Orbiters - N4N0 (Cancel, or Ask again under a new id): its window goes, unanswered; one that is still asked stays,
+        // also when the folder of the requests is gone.
+        [Test]
+        public void TheQuestionOfARequestTakenBackCloses([Values(false, true)] bool askedAgain)
+        {
+            string folder = ProjectSetupRequests.TestFolder = Path.Combine(Path.GetTempPath(), "OrbitersSetupTest-" + Guid.NewGuid().ToString("N"));
+            var ask = ProjectSetupRequests.Ask; ProjectSetupRequests.Ask = SetupRequestWindow.Ask;
+            var others = Resources.FindObjectsOfTypeAll<SetupRequestWindow>();
+            List<SetupRequestWindow> Windows() => Resources.FindObjectsOfTypeAll<SetupRequestWindow>().Except(others).ToList();
+            string Ask(string id)
+            {
+                var request = Request(Here); request["id"] = id;
+                string at = Path.Combine(folder, id + ".json");
+                File.WriteAllText(at, request.ToString());
+                ProjectSetupRequests.Tick();
+                return at;
+            }
+            try
+            {
+                Directory.CreateDirectory(folder);
+                string first = Ask("test-" + Guid.NewGuid().ToString("N"));
+                var window = Windows().Single();
+                ProjectSetupRequests.Tick();
+                Assert.AreSame(window, Windows().Single(), "still asked");
+                File.Delete(first);
+                if (askedAgain) Ask("test-" + Guid.NewGuid().ToString("N"));
+                else { Directory.Delete(folder, true); ProjectSetupRequests.Tick(); }
+                Assert.IsTrue(window == null, "the old one is gone");
+                Assert.AreEqual(askedAgain ? 1 : 0, Windows().Count);
+                if (askedAgain) Assert.IsEmpty(Directory.GetFiles(folder, "*.result.json"), "closing it answered nothing");
+            }
+            finally
+            {
+                foreach (var left in Windows()) UnityEngine.Object.DestroyImmediate(left);
+                ProjectSetupRequests.Ask = ask; ProjectSetupRequests.TestFolder = null;
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
         private SetupRequestWindow Window(JObject request)
         {
             File.WriteAllText(path, request.ToString());

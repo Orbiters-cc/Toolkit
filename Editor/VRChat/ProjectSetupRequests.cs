@@ -108,6 +108,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
 
         internal static void Tick()
         {
+            SetupRequestWindow.CloseGone();
             string folder = Folder;
             if (!Directory.Exists(folder)) return;
             try

@@ -75,13 +75,27 @@ namespace Orbiters.Toolkit.Editor.VRChat
             {
                 foreach (var window in Resources.FindObjectsOfTypeAll<SetupRequestWindow>())
                 {
-                    if (window == null) continue;
-                    // Not an answer: asked again.
-                    window.answered = true;
-                    try { window.Close(); }
-                    catch (Exception) { DestroyImmediate(window); }
+                    if (window != null) window.CloseUnanswered();
                 }
             };
+        }
+
+        // Not an answer: a request still in its folder is asked again.
+        private void CloseUnanswered()
+        {
+            answered = true;
+            try { Close(); }
+            catch (Exception) { DestroyImmediate(this); }
+        }
+
+        /// <summary>
+        /// Closes the questions Orbiters - N4N0 took back (Cancel there, or Ask again, whose new question would otherwise stand over the
+        /// old one): their request's file is gone, and an answer to them does nothing.
+        /// </summary>
+        internal static void CloseGone()
+        {
+            foreach (var window in Resources.FindObjectsOfTypeAll<SetupRequestWindow>())
+                if (window != null && !window.answered && !string.IsNullOrEmpty(window.requestPath) && !File.Exists(window.requestPath)) window.CloseUnanswered();
         }
 
         public void CreateGUI()
