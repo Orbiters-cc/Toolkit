@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Toolkit.Editor.Vpm
@@ -14,6 +15,19 @@ namespace Orbiters.Toolkit.Editor.Vpm
     {
         // VPM may say the same failure at several levels, the closest to its cause first.
         private const int Shown = 2, Longest = 300;
+        // What the steps running now have heard.
+        private static readonly List<List<string>> Listening = new List<List<string>>();
+
+        // Once, here: Unity lets only its main thread start or stop listening, and a plan's steps run on workers.
+        [InitializeOnLoadMethod] private static void Listen() => Application.logMessageReceivedThreaded += Hear;
+
+        private static void Hear(string message, string stack, LogType type)
+        {
+            if (type != LogType.Error) return;
+            lock (Listening)
+                if (Listening.Count > 0 && IsVpm(stack))
+                    foreach (var said in Listening) said.Add(message);
+        }
 
         /// <summary>
         /// Runs <paramref name="step"/>; when it answers false, <paramref name="reason"/> ends the sentence that says so:
@@ -22,16 +36,11 @@ namespace Orbiters.Toolkit.Editor.Vpm
         public static bool Try(Func<bool> step, out string reason)
         {
             var said = new List<string>();
-            void Hear(string message, string stack, LogType type)
-            {
-                if (type != LogType.Error || !IsVpm(stack)) return;
-                lock (said) said.Add(message);
-            }
-            Application.logMessageReceivedThreaded += Hear;
+            lock (Listening) Listening.Add(said);
             bool done;
             try { done = step(); }
-            finally { Application.logMessageReceivedThreaded -= Hear; }
-            lock (said) reason = done ? "." : Sentence(said);
+            finally { lock (Listening) Listening.Remove(said); }
+            reason = done ? "." : Sentence(said);
             return done;
         }
 

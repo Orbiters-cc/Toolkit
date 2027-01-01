@@ -1,5 +1,10 @@
 # Orbiters Toolkit
 
+## 0.5.46 — 2027-01-01
+
+- **Packages install again from Orbiters' own windows** (face tracking, an item's requirements). Since 0.5.44 every such install stopped with
+  "SetLogCallbackDefined can only be called from the main thread".
+
 ## 0.5.45 — 2026-12-31
 
 - **Japanese bone names are recognised** ("左腕", "上半身2", "右親指０", as MikuMikuDance models and some clothing name them): fitting,
