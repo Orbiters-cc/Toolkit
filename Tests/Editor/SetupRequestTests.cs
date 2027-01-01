@@ -162,14 +162,17 @@ namespace Orbiters.Toolkit.Editor.Tests
         {
             public readonly List<string> Started = new List<string>();
             public string Fails, State = "done";
+            /// <summary>The avatars it finds the item on, and the version: nothing is added there.</summary>
+            public readonly Dictionary<string, string> There = new Dictionary<string, string>();
             public string Start(GameObject avatar, int assetId, string version)
             {
                 Started.Add(avatar.name);
+                if (There.ContainsKey(avatar.name)) return avatar.name;
                 var item = new GameObject("Placed"); item.transform.SetParent(avatar.transform, false);
                 item.AddComponent<OrbitersAttachment>().gallery = new OrbitersAttachment.GalleryReceipt { assetId = assetId, version = "1.0.41" };
                 return avatar.name;
             }
-            public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : (State, null, "1.0.41");
+            public (string state, string message, string version) Status(string job) => job == Fails ? ("failed", "No version for it.", null) : (State, null, There.TryGetValue(job, out var version) ? version : "1.0.41");
             public void Show(string job) { }
         }
 
@@ -359,6 +362,28 @@ namespace Orbiters.Toolkit.Editor.Tests
                 Assert.AreEqual("failed", (string)said["status"]);
                 StringAssert.Contains("is not on the avatar", (string)said["message"]);
                 StringAssert.DoesNotContain("Unsaved work", File.ReadAllText(asked.Path("First")));
+            }
+        }
+
+        // Nothing was added where the item was already, by hand or at the gallery's version: the answer says so, and is done all the same.
+        [UnityTest]
+        public IEnumerator WhatWasThereAlreadyIsNotCalledAdded([Values("by hand", "same version", "older version", "one of two")] string how)
+        {
+            using (var asked = how == "one of two" ? new Asked("avtr_00000000-1320-4000-8000-000000000001", "First", "Second") : new Asked("avtr_00000000-1320-4000-8000-000000000001", "First"))
+            {
+                if (how != "older version") asked.Gallery.There["First"] = how == "same version" ? "1.0.41" : "";
+                if (how == "same version" || how == "older version")
+                {
+                    var item = new GameObject("Placed"); item.transform.SetParent(asked.Scenes[0].GetRootGameObjects().Single().transform, false);
+                    item.AddComponent<OrbitersAttachment>().gallery = new OrbitersAttachment.GalleryReceipt { assetId = 30, version = how == "same version" ? "1.0.41" : "1.0.40" };
+                }
+                yield return asked.Answered();
+                asked.Gallery.State = "done";
+                var said = asked.Result();
+                Assert.AreEqual("done", (string)said["status"]);
+                Assert.AreEqual(how == "older version" ? "N4N0 1.0.41 added to First." : how == "one of two" ? "N4N0 1.0.41 added to Second. N4N0 is on First already." : "N4N0 is on First already.", (string)said["message"]);
+                Assert.AreEqual(how == "by hand" ? "" : "1.0.41", (string)said["installed"].Single()["version"]);
+                Assert.IsTrue(said["avatars"].All(a => (string)a["status"] == "done"));
             }
         }
 

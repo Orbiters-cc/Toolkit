@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Orbiters.Toolkit.Editor.VRChat.Attachments;
 using Orbiters.Toolkit.Storage;
+using Orbiters.Toolkit.VRChat;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -104,6 +105,10 @@ namespace Orbiters.Toolkit.Editor.VRChat
             public int item;
             public string job;
             public List<JObject> installed = new List<JObject>();
+            /// <summary>The version of the item that was on the avatar before My Avatar was asked; null: none of the gallery's.</summary>
+            public string had;
+            /// <summary>How many of the items each avatar had already, so that nothing was added there.</summary>
+            public SortedDictionary<int, int> already = new SortedDictionary<int, int>();
         }
 
         internal static void Tick()
@@ -226,7 +231,11 @@ namespace Orbiters.Toolkit.Editor.VRChat
             if (state.last >= 0 && then.Contains("open-build-panel") && OpenAvatar(state.avatars[state.last], avatarId) is GameObject ready) OpenBuilder(ready);
             string names = string.Join(", ", items.Select((item, i) => (((string)item["name"] ?? "Item") + (i < state.installed.Count ? " " + (string)state.installed[i]["version"] : "")).Trim()));
             var added = Enumerable.Range(0, state.avatars.Count).Where(i => i <= state.last && !state.failed.ContainsKey(i)).ToList();
-            string message = added.Count > 0 ? $"{names} added to {string.Join(", ", added.Select(i => Called(state.avatars, i)))}." : "";
+            // Said as it is where there was nothing to add.
+            var there = added.Where(i => state.already.TryGetValue(i, out int had) && had == items.Count).ToList();
+            string On(IEnumerable<int> avatars) => string.Join(", ", avatars.Select(i => Called(state.avatars, i)));
+            string message = added.Count > there.Count ? $"{names} added to {On(added.Except(there))}." : "";
+            if (there.Count > 0) message += $" {string.Join(", ", items.Select(item => (string)item["name"] ?? "Item"))} {(items.Count > 1 ? "are" : "is")} on {On(there)} already.";
             foreach (var failure in state.failed) message += $" Not added to {Called(state.avatars, failure.Key)}: {failure.Value}.";
             var each = new JArray(state.avatars.Select((avatar, i) =>
             {
@@ -245,6 +254,7 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 var item = items[state.item];
                 if (state.job == null)
                 {
+                    state.had = OnIt(avatar, (int)item["assetId"]).Select(a => a.gallery.version).FirstOrDefault();
                     state.job = Gallery.Start(avatar, (int)item["assetId"], (string)item["version"]);
                     Forget(id);
                     SessionState.SetInt(StartedOn + id, avatar.GetInstanceID());
@@ -261,15 +271,22 @@ namespace Orbiters.Toolkit.Editor.VRChat
                 if (avatar == null) avatar = OpenAvatar(place, avatarId);
                 if (avatar == null) throw new SetupException("it is not in this project any more");
                 int asset = (int)item["assetId"];
-                if (!byHand && !AttachmentInstaller.Installed(avatar.transform).Any(a => a && a.gallery != null && a.gallery.assetId == asset && (string.IsNullOrEmpty(version) || N4N0Installer.CompareVersions(a.gallery.version, version) >= 0)))
+                if (!byHand && !OnIt(avatar, asset).Any(a => string.IsNullOrEmpty(version) || N4N0Installer.CompareVersions(a.gallery.version, version) >= 0))
                     throw new SetupException($"{(string)item["name"] ?? "The item"} is not on the avatar in {avatar.scene.name}: it was undone, or that scene was closed without saving it or saved under another name. Ask again.");
-                if (state.installed.All(i => (int)i["assetId"] != (int)item["assetId"])) state.installed.Add(new JObject { ["assetId"] = (int)item["assetId"], ["version"] = version });
+                // (The version there is, when the first avatar had it by hand, which says none.)
+                var listed = state.installed.FirstOrDefault(i => (int)i["assetId"] == asset);
+                if (listed == null) state.installed.Add(new JObject { ["assetId"] = asset, ["version"] = version });
+                else if (string.IsNullOrEmpty((string)listed["version"])) listed["version"] = version;
+                if (version != null && (version == "" || version == state.had)) state.already[state.at] = (state.already.TryGetValue(state.at, out int had) ? had : 0) + 1;
                 state.job = null;
                 state.item++;
                 Save(statePath, state);
             }
             return true;
         }
+
+        private static IEnumerable<OrbitersAttachment> OnIt(GameObject avatar, int asset) =>
+            AttachmentInstaller.Installed(avatar.transform).Where(a => a && a.gallery != null && a.gallery.assetId == asset);
 
         // Its name, with its scene when another avatar has the same.
         internal static string Called(IReadOnlyList<AvatarPlace> avatars, int index) =>
